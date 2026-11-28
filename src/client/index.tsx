@@ -12,6 +12,8 @@ import { displayTitleOf, groupTitleHistory, HISTORY_PATH, isTitleSequence } from
 import type { TitleHistoryGroup, TitleRevision } from '../lib/history.js'
 import { labels } from './locale.js'
 import { renameSession } from './rename.js'
+import { createTitleSearch } from '../lib/client-search.js'
+import { TITLE_SEARCH_SERVICE } from '../lib/search.js'
 
 const ID = 'dsh-session-title-history'
 const MENU_ICON = 'contextMenu.icon'
@@ -511,6 +513,15 @@ export function apply(ctx: Context): void {
   const ui = nativePrimitives()
   const { Modal, IconClockOutlineRegular } = ui
   const menuLabel = ctx.locale.bind(ID)
+  const searchLifetime = new AbortController()
+  ctx.effect(() => () => searchLifetime.abort(), `${ID}: search lifetime`)
+  ctx.provide(TITLE_SEARCH_SERVICE, {
+    search: createTitleSearch(
+      (query, signal) => ctx.sessions.search(query, signal),
+      title => menuLabel('matchedPastTitle', { title }),
+      searchLifetime.signal,
+    ),
+  })
   let target: Target | null = null
   const listeners = new Set<() => void>()
   const subscribe = (listener: () => void) => {

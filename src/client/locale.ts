@@ -9,6 +9,7 @@ const en = {
   editCurrentTitle: 'Edit current title', currentTitle: 'Current title', editedInHistory: 'Edited in history',
   cancel: 'Cancel', save: 'Save', saving: 'Saving…',
   invalidTitle: 'Enter a title with visible text.',
+  matchedPastTitle: 'Matched past title: {title}',
 }
 
 export type Label = keyof typeof en
@@ -24,6 +25,7 @@ export const labels = {
     editCurrentTitle: '编辑当前标题', currentTitle: '当前标题', editedInHistory: '历史标题已编辑',
     cancel: '取消', save: '保存', saving: '保存中…',
     invalidTitle: '请输入可见的标题文字。',
+    matchedPastTitle: '匹配旧标题：{title}',
   },
   ja: {
     history: 'タイトル履歴', close: '閉じる', loading: 'タイトル履歴を読み込み中…', empty: 'タイトル履歴はまだありません。',
@@ -35,6 +37,7 @@ export const labels = {
     editCurrentTitle: '現在のタイトルを編集', currentTitle: '現在のタイトル', editedInHistory: '履歴で編集済み',
     cancel: 'キャンセル', save: '保存', saving: '保存中…',
     invalidTitle: '表示できる文字を入力してください。',
+    matchedPastTitle: '一致した過去のタイトル：{title}',
   },
   de: {
     history: 'Titelverlauf', close: 'Schließen', loading: 'Titelverlauf wird geladen…', empty: 'Noch kein Titelverlauf vorhanden.',
@@ -46,6 +49,7 @@ export const labels = {
     editCurrentTitle: 'Aktuellen Titel bearbeiten', currentTitle: 'Aktueller Titel', editedInHistory: 'Im Verlauf bearbeitet',
     cancel: 'Abbrechen', save: 'Speichern', saving: 'Wird gespeichert…',
     invalidTitle: 'Gib einen Titel mit sichtbaren Zeichen ein.',
+    matchedPastTitle: 'Passender früherer Titel: {title}',
   },
   es: {
     history: 'Historial de títulos', close: 'Cerrar', loading: 'Cargando el historial de títulos…', empty: 'Aún no hay historial de títulos.',
@@ -57,6 +61,7 @@ export const labels = {
     editCurrentTitle: 'Editar el título actual', currentTitle: 'Título actual', editedInHistory: 'Editado en el historial',
     cancel: 'Cancelar', save: 'Guardar', saving: 'Guardando…',
     invalidTitle: 'Introduce un título con caracteres visibles.',
+    matchedPastTitle: 'Título anterior coincidente: {title}',
   },
   fr: {
     history: 'Historique des titres', close: 'Fermer', loading: 'Chargement de l’historique des titres…', empty: 'Aucun titre dans l’historique.',
@@ -68,6 +73,7 @@ export const labels = {
     editCurrentTitle: 'Modifier le titre actuel', currentTitle: 'Titre actuel', editedInHistory: 'Modifié dans l’historique',
     cancel: 'Annuler', save: 'Enregistrer', saving: 'Enregistrement…',
     invalidTitle: 'Saisissez un titre avec des caractères visibles.',
+    matchedPastTitle: 'Ancien titre correspondant : {title}',
   },
   pt: {
     history: 'Histórico de títulos', close: 'Fechar', loading: 'A carregar o histórico de títulos…', empty: 'Ainda não há histórico de títulos.',
@@ -79,6 +85,7 @@ export const labels = {
     editCurrentTitle: 'Editar o título atual', currentTitle: 'Título atual', editedInHistory: 'Editado no histórico',
     cancel: 'Cancelar', save: 'Guardar', saving: 'A guardar…',
     invalidTitle: 'Introduza um título com caracteres visíveis.',
+    matchedPastTitle: 'Título anterior correspondente: {title}',
   },
   ru: {
     history: 'История заголовков', close: 'Закрыть', loading: 'Загрузка истории заголовков…', empty: 'История заголовков пока пуста.',
@@ -90,6 +97,7 @@ export const labels = {
     editCurrentTitle: 'Изменить текущий заголовок', currentTitle: 'Текущий заголовок', editedInHistory: 'Изменён в истории',
     cancel: 'Отмена', save: 'Сохранить', saving: 'Сохранение…',
     invalidTitle: 'Введите заголовок с видимыми символами.',
+    matchedPastTitle: 'Совпадение с прежним заголовком: {title}',
   },
 }
 

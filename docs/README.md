@@ -24,6 +24,19 @@
 一键设回后焦点移到下一条更早的可设回标题，失败时焦点回到原按钮。
 触屏设备提供 36 px 方形点击区域。
 
+## 会话搜索接入
+
+客户端发布可选 Cordis 服务 `sessionTitleHistorySearch`，
+`search(query, signal, archive?)` 沿用 `sessions.search` 的返回形状。
+调用方在查询时找不到该服务便沿用原有搜索。
+服务把原生正文结果和所有者专用的旧标题接口并行查询，按会话 ID 去重，保留正文摘要并附加本地化的旧标题命中说明。
+历史接口不可用时沿用正文结果，取消或插件卸载会终止对应的历史请求。
+
+宿主从现有会话目录按批读取普通会话的标题历史，不恢复 Agent，也不修改日志。
+每个会话只取最近的匹配旧标题，匹配文字与弹窗一致，从可读取的历史事件和修订即时计算。
+宿主先按归档范围过滤，再返回最多 20 个旧标题命中，另带 `hasMore`。
+搜索结果仍由接入方按自身的归档、分组与可见性规则呈现。
+
 ## Agent 工具
 
 宿主向 `tools` 注册 `session_title_history`。
@@ -48,3 +61,6 @@ npm pack --dry-run
 
 从工作区根目录运行 `node tools/new-dsh-plugin/cli.mts --check plugins/dsh-session-title-history`。
 升级 DSH 后重新核对会话日志字段、菜单入口、弹窗、分叉标记、独立开关、重命名接口与 `session/rename` 权限判定。
+三入口集成可从工作区根目录运行 `node tools/dsh-web-drive/verify-title-history-search.mts`，
+用临时 Web profile 对照是否安装本插件。
+脚本在两组临时 profile 都启用原生正文索引，本插件不改变正文索引的启停状态。

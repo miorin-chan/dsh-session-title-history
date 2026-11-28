@@ -8,6 +8,8 @@ Click the pencil beside the current title to rename the session in the dialog.
 The previous name stays in the history. Click **↗** beside a past title to make it current again.
 These actions appear while the current connection may rename the session.
 An Agent in the conversation can list, edit, or restore past titles through the `session_title_history` tool.
+With **Watched sessions** or **Workspace Switcher** also enabled, search for past titles directly
+in their sidebar or shortcut dialogs.
 
 For DeepSeek Harness `0.2.2-rc.5` on Desktop and Web.
 Enable **Session title history** in **Session Atlas**.

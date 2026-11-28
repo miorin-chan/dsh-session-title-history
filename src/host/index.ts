@@ -4,9 +4,11 @@ import type {} from '@deepseek-ai/dsh-client-connection'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-storage-domain'
 import type {} from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-workspace'
 import { string } from 'zod'
 import { createHistory, HistoryEditError, HISTORY_PATH, isTitleSequence } from '../lib/history.js'
 import { titleHistoryTool } from '../lib/tool.js'
+import { isTitleSearchArchive, searchTitleHistory, TITLE_SEARCH_PATH, TITLE_SEARCH_QUERY_MAX } from '../lib/search.js'
 
 export const inject = ['connection', 'sessionQuery', 'sessionController', 'storageDomain', 'tools']
 
@@ -67,4 +69,28 @@ export async function apply(ctx: Context): Promise<void> {
       }
     },
   }), 'session-title-history: authenticated history route')
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: TITLE_SEARCH_PATH,
+    methods: ['GET'],
+    requestBody: 'buffered',
+    async fetch(request) {
+      const params = new URL(request.url).searchParams
+      const query = params.get('q')?.trim()
+      const archive = params.get('archive') ?? 'all'
+      if (!query || query.length > TITLE_SEARCH_QUERY_MAX || query.includes('\0') || !isTitleSearchArchive(archive)) {
+        return Response.json({ error: 'invalid-query' }, { status: 400, headers })
+      }
+      const signal = AbortSignal.any([request.signal, lifetime.signal])
+      try {
+        const registry = archive === 'all' ? undefined : ctx.get('workspaceRegistry') as Context['workspaceRegistry'] | undefined
+        const archivedIds = registry === undefined ? undefined : new Set(registry.archivedSessionIds)
+        const page = await searchTitleHistory(ctx.sessionQuery, history, query, signal,
+          archivedIds === undefined ? undefined : id => archivedIds.has(id) === (archive === 'archived'))
+        return Response.json(page, { headers })
+      } catch {
+        if (signal.aborted) return new Response(null, { status: 503, headers })
+        return Response.json({ error: 'history-search-unavailable' }, { status: 500, headers })
+      }
+    },
+  }), 'session-title-history: authenticated search route')
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { apply, inject } from '../index.js'
 import { groupTitleHistory, HISTORY_PATH, titleHistory } from '../lib/history.js'
+import { searchTitleHistory, TITLE_SEARCH_LIMIT, TITLE_SEARCH_PATH } from '../lib/search.js'
 
 const user = { kind: 'user' }
 const provider = { kind: 'provider', provider: 'title-provider', model: { provider: 'fixture', model: 'model' } }
@@ -43,7 +44,7 @@ test('groups adjacent same-title writes without merging distinct revisions that 
 
 test('the route and tool share history edits and release their storage, observations and registrations', async () => {
   const disposers = []
-  let route
+  const routes = new Map()
   let tool
   let reads = 0
   let released = 0
@@ -53,6 +54,10 @@ test('the route and tool share history edits and release their storage, observat
   const edits = new Map()
   await apply({
     effect: effect => disposers.push(effect()),
+    get(name) {
+      assert.equal(name, 'workspaceRegistry')
+      return { archivedSessionIds: ['example-session'] }
+    },
     storageDomain: {
       async open(spec) {
         assert.equal(spec.name, 'session_title_history')
@@ -74,10 +79,11 @@ test('the route and tool share history edits and release their storage, observat
         }
       },
     },
-    connection: { fetch: { register(next) { route = next; return () => { route = undefined } } } },
+    connection: { fetch: { register(next) { routes.set(next.path, next); return () => { routes.delete(next.path) } } } },
     sessionController: {},
     tools: { register(definition) { tool = definition; return () => { tool = undefined } } },
     sessionQuery: {
+      async listSessions() { return [{ header: { id: 'example-session', cwd: '/example' } }] },
       observeSession(id, options) {
         reads++
         if (id === 'missing') throw Object.assign(new Error('Missing'), { code: 'SESSION_QUERY_SESSION_NOT_FOUND' })
@@ -90,8 +96,13 @@ test('the route and tool share history edits and release their storage, observat
   })
   assert.deepEqual(inject, ['connection', 'sessionQuery', 'sessionController', 'storageDomain', 'tools'])
   assert.equal(tool.name, 'session_title_history')
-  assert.equal(route.path, HISTORY_PATH)
+  const route = routes.get(HISTORY_PATH)
   assert.deepEqual(route.methods, ['GET', 'POST'])
+  const searchRoute = routes.get(TITLE_SEARCH_PATH)
+  assert.deepEqual(searchRoute.methods, ['GET'])
+  const search = async (query, archive = 'all') => searchRoute.fetch(new Request(
+    `http://localhost${TITLE_SEARCH_PATH}?${new URLSearchParams({ q: query, archive })}`,
+  ))
   const request = (id, init) => route.fetch(new Request(`http://localhost${HISTORY_PATH}?sessionId=${id}`, init))
   const post = (seq, title) => request('example-session', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seq, title }),
@@ -100,6 +111,7 @@ test('the route and tool share history edits and release their storage, observat
   assert.equal((await request('example-session', { method: 'POST', body: '{}' })).status, 415)
   assert.deepEqual(await (await post(-1, 'Text')).json(), { error: 'invalid-edit' })
   assert.deepEqual(await (await post(3, ' \u200B ')).json(), { error: 'title-invalid' })
+  for (const invalid of ['', '\0', 'x'.repeat(501)]) assert.equal((await search(invalid)).status, 400)
   assert.equal(reads, 0)
   assert.equal((await request('missing')).status, 404)
   const response = await request('example-session')
@@ -121,6 +133,16 @@ test('the route and tool share history edits and release their storage, observat
   const read = async (id = 'example-session') => (await (await request(id)).json()).history
   assert.deepEqual(await read(), original.map(row => row.seq === 3 ? { ...row, editedTitle: '历史 标题' } : row))
   assert.deepEqual(await read('other-session'), original)
+  assert.deepEqual(await (await search(' 历史 ')).json(), {
+    items: [{ sessionId: 'example-session', title: '历史 标题' }], hasMore: false,
+  })
+  assert.deepEqual(await (await search('Generated')).json(), { items: [], hasMore: false }, 'only the displayed title matches')
+  assert.deepEqual(await (await search('renamed')).json(), { items: [], hasMore: false }, 'the current title is not historical')
+  assert.deepEqual(await (await search('iNITIAL', 'archived')).json(), {
+    items: [{ sessionId: 'example-session', title: 'Initial' }], hasMore: false,
+  })
+  assert.deepEqual(await (await search('iNITIAL', 'unarchived')).json(), { items: [], hasMore: false })
+  assert.equal((await search('iNITIAL', 'unsupported')).status, 400)
   writeFailure = true
   assert.equal((await post(3, 'Failed')).status, 500)
   assert.equal((await read()).find(row => row.seq === 3).editedTitle, '历史 标题')
@@ -135,8 +157,34 @@ test('the route and tool share history edits and release their storage, observat
   assert.deepEqual(titleHistory(events, 4), original, 'editing preserves the original log')
   assert.equal(released, reads - 1, 'every successful observation was released')
   for (const dispose of disposers.reverse()) await dispose()
-  assert.equal(route, undefined)
+  assert.equal(routes.size, 0)
   assert.equal(tool, undefined)
   assert.equal(readSignal.aborted, true)
   assert.equal(closed, true)
+})
+
+test('history search bounds results, preserves catalog order, and skips sessions outside the ordinary list', async () => {
+  const record = (id, header = {}, formatStatus = undefined) => ({ header: { id, cwd: '/example', ...header }, formatStatus })
+  const ordinary = Array.from({ length: TITLE_SEARCH_LIMIT + 2 }, (_, i) => record(`session-${i}`))
+  const sessionQuery = { async listSessions() { return [
+    record('subagent', { origin: 'subagent' }), record('no-cwd', { cwd: undefined }), record('old-format', {}, 'migration-required'),
+    record('unreadable'), ...ordinary,
+  ] } }
+  const reads = []
+  const history = { async read(id) {
+    reads.push(id)
+    if (id === 'unreadable') throw new Error('unreadable')
+    return titleHistory(events, 4)
+  } }
+  const request = new AbortController()
+  assert.deepEqual(await searchTitleHistory(sessionQuery, history, 'initial', request.signal), {
+    items: ordinary.slice(0, TITLE_SEARCH_LIMIT).map(({ header }) => ({ sessionId: header.id, title: 'Initial' })),
+    hasMore: true,
+  })
+  assert.deepEqual(reads, ['unreadable', ...ordinary.map(({ header }) => header.id)])
+  assert.deepEqual(await searchTitleHistory(sessionQuery, history, 'initial', request.signal, id => id === ordinary.at(-1).header.id), {
+    items: [{ sessionId: ordinary.at(-1).header.id, title: 'Initial' }], hasMore: false,
+  }, 'archive scope applies before truncation')
+  request.abort()
+  await assert.rejects(searchTitleHistory(sessionQuery, history, 'initial', request.signal), { name: 'AbortError' })
 })
