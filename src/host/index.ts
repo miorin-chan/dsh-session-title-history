@@ -1,18 +1,22 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-client-connection'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionId, SessionStore } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-storage-domain'
+import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { string } from 'zod'
 import { createHistory, HistoryEditError, HISTORY_PATH, isTitleSequence } from '../lib/history.js'
 import { titleHistoryTool } from '../lib/tool.js'
-import { isTitleSearchArchive, searchTitleHistory, TITLE_SEARCH_PATH, TITLE_SEARCH_QUERY_MAX } from '../lib/search.js'
+import { isTitleSearchArchive, TITLE_SEARCH_PATH, TITLE_SEARCH_QUERY_MAX } from '../lib/search.js'
+import { createTitleIndex } from '../lib/title-index.js'
 
-export const inject = ['connection', 'sessionQuery', 'sessionController', 'storageDomain', 'tools']
+export const inject = ['connection', 'sessionQuery', 'sessionController', 'storageDomain', 'tools', 'sessionPersistence', 'sessions']
 
 const headers = { 'Cache-Control': 'no-store' }
+const SEARCH_DEADLINE_MS = 4500
+const RECONCILE_INTERVAL_MS = 30_000
 
 export async function apply(ctx: Context): Promise<void> {
   const domain = await ctx.storageDomain.open({
@@ -21,11 +25,38 @@ export async function apply(ctx: Context): Promise<void> {
     tables: { edits: { valueSchema: string().min(1) } },
   })
   const lifetime = new AbortController()
+  const edits = domain.table('edits')
+  const history = createHistory(ctx.sessionQuery, edits)
+  const index = createTitleIndex(ctx.sessionPersistence, key => edits.get(key), async id => {
+    const observed = await ctx.sessionQuery.observeSession(id, { signal: lifetime.signal, projectionMode: 'none' })
+    try {
+      return observed.events.filter(event => event.type === 'session/title')
+    } finally {
+      observed[Symbol.dispose]()
+    }
+  })
+  let refresh: Promise<void> | undefined
+  function reconcile(): Promise<void> {
+    if (refresh !== undefined) return refresh
+    refresh = index.refresh(lifetime.signal).finally(() => { refresh = undefined })
+    return refresh
+  }
+  const refreshInBackground = () => { void reconcile().catch(() => {}) }
+  const timer = setInterval(refreshInBackground, RECONCILE_INTERVAL_MS)
+  timer.unref()
   ctx.effect(() => async () => {
+    clearInterval(timer)
     lifetime.abort()
+    await refresh?.catch(() => {})
     await domain.close()
   })
-  const history = createHistory(ctx.sessionQuery, domain.table('edits'))
+  ctx.on('session/created', session => { void index.track(session) })
+  ctx.on('session/event', index.onEvent)
+  ctx.on('session/disposed', session => index.detach(session.id))
+  // The same Cordis key has distinct Host and Client declarations in this bundle.
+  const sessions = ctx.get('sessions') as unknown as Pick<SessionStore, 'list'>
+  for (const session of sessions.list()) void index.track(session)
+  refreshInBackground()
   ctx.effect(() => ctx.tools.register(titleHistoryTool({
     history,
     sessionController: ctx.sessionController,
@@ -81,14 +112,19 @@ export async function apply(ctx: Context): Promise<void> {
         return Response.json({ error: 'invalid-query' }, { status: 400, headers })
       }
       const signal = AbortSignal.any([request.signal, lifetime.signal])
+      const deadline = AbortSignal.timeout(SEARCH_DEADLINE_MS)
       try {
+        signal.throwIfAborted()
         const registry = archive === 'all' ? undefined : ctx.get('workspaceRegistry') as Context['workspaceRegistry'] | undefined
         const archivedIds = registry === undefined ? undefined : new Set(registry.archivedSessionIds)
-        const page = await searchTitleHistory(ctx.sessionQuery, history, query, signal,
-          archivedIds === undefined ? undefined : id => archivedIds.has(id) === (archive === 'archived'))
+        const includes = (id: SessionId) => archivedIds === undefined || archivedIds.has(id) === (archive === 'archived')
+        const page = index.ready ? index.search(query, includes) : await index.searchWhenAvailable(
+          query, includes, AbortSignal.any([signal, deadline]), reconcile(),
+        )
         return Response.json(page, { headers })
       } catch {
         if (signal.aborted) return new Response(null, { status: 503, headers })
+        if (deadline.aborted) return Response.json({ error: 'history-search-timeout' }, { status: 504, headers })
         return Response.json({ error: 'history-search-unavailable' }, { status: 500, headers })
       }
     },

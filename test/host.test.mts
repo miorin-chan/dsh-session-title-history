@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { apply, inject } from '../index.js'
 import { groupTitleHistory, HISTORY_PATH, titleHistory } from '../lib/history.js'
-import { searchTitleHistory, TITLE_SEARCH_LIMIT, TITLE_SEARCH_PATH } from '../lib/search.js'
+import { TITLE_SEARCH_LIMIT, TITLE_SEARCH_PATH } from '../lib/search.js'
+import { awaitIndex, createTitleIndex } from '../lib/title-index.js'
 
 const user = { kind: 'user' }
 const provider = { kind: 'provider', provider: 'title-provider', model: { provider: 'fixture', model: 'model' } }
@@ -54,7 +55,13 @@ test('the route and tool share history edits and release their storage, observat
   const edits = new Map()
   await apply({
     effect: effect => disposers.push(effect()),
+    on: () => {},
+    sessionPersistence: {
+      async list() { return [{ header: { id: 'example-session', cwd: '/example', createdAt: 1 }, revision: 'v1' }] },
+      async open() { return { async read() { return { events } }, async close() {} } },
+    },
     get(name) {
+      if (name === 'sessions') return { list: () => [] }
       assert.equal(name, 'workspaceRegistry')
       return { archivedSessionIds: ['example-session'] }
     },
@@ -94,7 +101,7 @@ test('the route and tool share history edits and release their storage, observat
       },
     },
   })
-  assert.deepEqual(inject, ['connection', 'sessionQuery', 'sessionController', 'storageDomain', 'tools'])
+  assert.deepEqual(inject, ['connection', 'sessionQuery', 'sessionController', 'storageDomain', 'tools', 'sessionPersistence', 'sessions'])
   assert.equal(tool.name, 'session_title_history')
   const route = routes.get(HISTORY_PATH)
   assert.deepEqual(route.methods, ['GET', 'POST'])
@@ -163,28 +170,87 @@ test('the route and tool share history edits and release their storage, observat
   assert.equal(closed, true)
 })
 
-test('history search bounds results, preserves catalog order, and skips sessions outside the ordinary list', async () => {
-  const record = (id, header = {}, formatStatus = undefined) => ({ header: { id, cwd: '/example', ...header }, formatStatus })
-  const ordinary = Array.from({ length: TITLE_SEARCH_LIMIT + 2 }, (_, i) => record(`session-${i}`))
-  const sessionQuery = { async listSessions() { return [
-    record('subagent', { origin: 'subagent' }), record('no-cwd', { cwd: undefined }), record('old-format', {}, 'migration-required'),
-    record('unreadable'), ...ordinary,
-  ] } }
-  const reads = []
-  const history = { async read(id) {
-    reads.push(id)
-    if (id === 'unreadable') throw new Error('unreadable')
-    return titleHistory(events, 4)
-  } }
-  const request = new AbortController()
-  assert.deepEqual(await searchTitleHistory(sessionQuery, history, 'initial', request.signal), {
-    items: ordinary.slice(0, TITLE_SEARCH_LIMIT).map(({ header }) => ({ sessionId: header.id, title: 'Initial' })),
-    hasMore: true,
+test('320 cold sessions are read once; searches make no storage calls and reconciliation reads only changed revisions', async () => {
+  const record = (id, createdAt, header = {}, formatStatus = undefined) => ({
+    header: { id, cwd: '/example', createdAt, ...header }, formatStatus, revision: `revision-${id}`,
   })
-  assert.deepEqual(reads, ['unreadable', ...ordinary.map(({ header }) => header.id)])
-  assert.deepEqual(await searchTitleHistory(sessionQuery, history, 'initial', request.signal, id => id === ordinary.at(-1).header.id), {
+  const ordinary = Array.from({ length: 320 }, (_, i) => record(`session-${i}`, -i))
+  let records = [record('subagent', 1, { origin: 'subagent' }), record('no-cwd', 2, { cwd: undefined }),
+    record('old-format', 3, {}, 'migration-required'), ...ordinary]
+  const reads = []
+  let lists = 0
+  const index = createTitleIndex({
+    async list() { lists++; return records },
+    async open(id) { reads.push(id); return { async read() { return { events } }, async close() {} } },
+  }, () => undefined, async () => assert.fail('observed a cold session'))
+  const signal = new AbortController().signal
+  assert.equal(index.ready, false)
+  await index.refresh(signal)
+  assert.equal(index.ready, true)
+  for (let i = 0; i < 40; i++) {
+    assert.deepEqual(index.search('initial'), {
+      items: ordinary.slice(0, TITLE_SEARCH_LIMIT).map(({ header }) => ({ sessionId: header.id, title: 'Initial' })),
+      hasMore: true,
+    })
+    assert.deepEqual(index.search('missing'), { items: [], hasMore: false })
+  }
+  assert.equal(lists, 1)
+  assert.deepEqual(reads, ordinary.map(({ header }) => header.id))
+  assert.deepEqual(index.search('initial', id => id === ordinary.at(-1).header.id), {
     items: [{ sessionId: ordinary.at(-1).header.id, title: 'Initial' }], hasMore: false,
   }, 'archive scope applies before truncation')
-  request.abort()
-  await assert.rejects(searchTitleHistory(sessionQuery, history, 'initial', request.signal), { name: 'AbortError' })
+  records = records.filter(entry => entry !== ordinary[0]).map(entry => entry === ordinary[1] ? { ...entry, revision: 'new' } : entry)
+  await index.refresh(signal)
+  assert.equal(lists, 2)
+  assert.deepEqual(reads.slice(ordinary.length), [ordinary[1].header.id])
+  assert.equal(index.search('initial').items[0].sessionId, ordinary[1].header.id)
+})
+
+test('live append updates the renamed title without reopening or rescanning the log', async () => {
+  const header = { id: 'example-session', cwd: '/example', createdAt: 1 }
+  const edits = new Map()
+  let snapshots = 0
+  const index = createTitleIndex({ async list() { return [] }, async open() { assert.fail('opened a live session') } },
+    key => edits.get(key), async () => { snapshots++; return events })
+  const session = { id: header.id, header }
+  await index.track(session)
+  assert.deepEqual(index.search('renamed'), { items: [], hasMore: false })
+  index.onEvent(session, title(6, 'New current', user))
+  index.onEvent(session, title(6, 'New current', user))
+  assert.deepEqual(index.search('renamed').items, [{ sessionId: header.id, title: 'Renamed' }])
+  edits.set(JSON.stringify([header.id, 4, 1004, 'Renamed']), 'Edited past')
+  assert.deepEqual(index.search('renamed').items, [])
+  assert.deepEqual(index.search('edited').items, [{ sessionId: header.id, title: 'Edited past' }])
+  assert.equal(snapshots, 1)
+})
+
+test('initial queries return indexed hits while a slow cold session is still loading', async () => {
+  const slow = Promise.withResolvers()
+  const header = (id, createdAt) => ({ id, createdAt, cwd: '/example' })
+  const index = createTitleIndex({
+    async list() { return [
+      { header: header('quick', 2), revision: 'v1' }, { header: header('slow', 1), revision: 'v1' },
+    ] },
+    async open(id) { return { async read() { if (id === 'slow') await slow.promise; return { events } }, async close() {} } },
+  }, () => undefined, async () => [])
+  const signal = new AbortController().signal
+  const building = index.refresh(signal)
+  const first = await index.searchWhenAvailable('initial', () => true, signal, building)
+  assert.equal(index.ready, false)
+  assert.deepEqual(first, { items: [{ sessionId: 'quick', title: 'Initial' }], hasMore: true })
+  const empty = index.searchWhenAvailable('not present', () => true, signal, building)
+  slow.resolve()
+  await building
+  assert.deepEqual(await empty, { items: [], hasMore: false })
+})
+
+test('one cancelled startup waiter neither hangs nor cancels the shared backfill', async () => {
+  const caller = new AbortController()
+  const backfill = Promise.withResolvers()
+  const first = awaitIndex(backfill.promise, caller.signal)
+  const second = awaitIndex(backfill.promise, new AbortController().signal)
+  caller.abort(new DOMException('Timed out', 'TimeoutError'))
+  await assert.rejects(first, { name: 'TimeoutError' })
+  backfill.resolve()
+  await second
 })

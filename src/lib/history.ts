@@ -70,7 +70,7 @@ export function groupTitleHistory(rows: readonly TitleRevision[]): TitleHistoryG
 }
 
 /** The session id also scopes edits of log events inherited from a parent. */
-function editKey(sessionId: SessionId, revision: TitleRevision): string {
+export function editKey(sessionId: SessionId, revision: Pick<TitleRevision, 'seq' | 'time' | 'title'>): string {
   return JSON.stringify([sessionId, revision.seq, revision.time, revision.title])
 }
 
