@@ -397,7 +397,7 @@ function HistoryContent({ target, t, language, ui, canRename, liveTitle, rename 
   const [notice, setNotice] = useState<Notice>({ status: 'idle' })
   const [editing, setEditing] = useState(false)
   const region = useRef<HTMLDivElement>(null)
-  const renameReload = useRef<AbortController>()
+  const renameReload = useRef<AbortController | undefined>(undefined)
   const pending = notice.status === 'pending'
   const latest = state.status === 'loaded' ? state.rows[0]?.title : undefined
   const titleIsCurrent = liveTitle === undefined || latest === liveTitle
