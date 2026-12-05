@@ -6,7 +6,7 @@ import type {} from '@deepseek-ai/dsh-storage-domain'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-workspace'
-import { string } from 'zod'
+import type { ZodType } from 'zod'
 import { createHistory, HistoryEditError, HISTORY_PATH, isTitleSequence } from '../lib/history.js'
 import { titleHistoryTool } from '../lib/tool.js'
 import { isTitleSearchArchive, TITLE_SEARCH_PATH, TITLE_SEARCH_QUERY_MAX } from '../lib/search.js'
@@ -18,11 +18,26 @@ const headers = { 'Cache-Control': 'no-store' }
 const SEARCH_DEADLINE_MS = 4500
 const RECONCILE_INTERVAL_MS = 30_000
 
+const nonEmptyStringSchema = {
+  parse(value: unknown): string {
+    if (typeof value !== 'string' || value.length === 0) {
+      throw new TypeError('Expected non-empty string')
+    }
+    return value
+  },
+  safeParse(value: unknown) {
+    if (typeof value !== 'string' || value.length === 0) {
+      return { success: false as const, error: new TypeError('Expected non-empty string') }
+    }
+    return { success: true as const, data: value }
+  },
+} as unknown as ZodType<string>
+
 export async function apply(ctx: Context): Promise<void> {
   const domain = await ctx.storageDomain.open({
     name: 'session_title_history',
     version: 1,
-    tables: { edits: { valueSchema: string().min(1) } },
+    tables: { edits: { valueSchema: nonEmptyStringSchema } },
   })
   const lifetime = new AbortController()
   const edits = domain.table('edits')

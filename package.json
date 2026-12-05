@@ -30,11 +30,7 @@
     "docs/DETAIL.*.md",
     "README.zh.md",
     "lib",
-    "LICENSE",
-    "src",
-    "scripts",
-    "tsconfig.json",
-    "tsconfig.tools.json"
+    "LICENSE"
   ],
   "engines": {
     "dsh": ">=0.2.2-rc.5"

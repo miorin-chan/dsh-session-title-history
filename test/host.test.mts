@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { statSync } from 'node:fs'
 import { test } from 'node:test'
 import { apply, inject } from '../index.js'
 import { groupTitleHistory, HISTORY_PATH, titleHistory } from '../lib/history.js'
@@ -68,8 +69,14 @@ test('the route and tool share history edits and release their storage, observat
     storageDomain: {
       async open(spec) {
         assert.equal(spec.name, 'session_title_history')
-        assert.equal(spec.tables.edits.valueSchema.safeParse('Title').success, true)
-        assert.equal(spec.tables.edits.valueSchema.safeParse('').success, false)
+        const { valueSchema } = spec.tables.edits
+        assert.equal(valueSchema.parse('Title'), 'Title')
+        assert.equal(valueSchema.safeParse('Title').success, true)
+        assert.equal(valueSchema.safeParse('').success, false)
+        assert.equal(valueSchema.safeParse(null).success, false)
+        assert.throws(() => valueSchema.parse(''), TypeError)
+        assert.throws(() => valueSchema.parse(42), TypeError)
+        assert.ok(statSync(new URL('../index.js', import.meta.url)).size < 15_000)
         return {
           table(name) {
             assert.equal(name, 'edits')
