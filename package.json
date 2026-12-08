@@ -1,6 +1,6 @@
 {
   "name": "@miorin/dsh-session-title-history",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "MIT",
   "description": "See when each session title was generated or edited.",
   "type": "module",
