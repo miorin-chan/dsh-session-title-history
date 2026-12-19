@@ -25,6 +25,6 @@ DSH 给分叉会话自动加编号时会调用重命名接口，这条记录也�
 **标题历史弹窗**
 
 <picture> <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/main-dark.png"> <img
-width="397" alt="列出当前标题和旧标题的标题历史弹窗" src="docs/assets/screenshots/main-light.png"> </picture>
+width="448" alt="列出当前标题和旧标题的标题历史弹窗" src="docs/assets/screenshots/main-light.png"> </picture>
 
 [项目文档](docs/README.md)

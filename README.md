@@ -28,7 +28,7 @@ The screenshots show the Chinese interface.
 
 **Title history dialog**
 
-<picture> <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/main-dark.png"> <img width="397"
+<picture> <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/main-dark.png"> <img width="448"
 alt="Title history dialog with current and past titles" src="docs/assets/screenshots/main-light.png"> </picture>
 
 [Project documentation](docs/README.md)
