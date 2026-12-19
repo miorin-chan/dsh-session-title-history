@@ -26,8 +26,9 @@ DSH uses its rename API to append a number when it forks a session, so that entr
 The dialog shows the current title and earlier manual and generated titles.
 The screenshots show the Chinese interface.
 
-| | Light | Dark |
-| --- | --- | --- |
-| Title history dialog | ![Title history dialog with current and past titles in the light theme](docs/assets/screenshots/main-light.png) | ![Title history dialog with current and past titles in the dark theme](docs/assets/screenshots/main-dark.png) |
+**Title history dialog**
+
+<picture> <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/main-dark.png"> <img width="397"
+alt="Title history dialog with current and past titles" src="docs/assets/screenshots/main-light.png"> </picture>
 
 [Project documentation](docs/README.md)
