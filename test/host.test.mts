@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { statSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { test } from 'node:test'
 import { apply, inject } from '../index.js'
 import { groupTitleHistory, HISTORY_PATH, titleHistory } from '../lib/history.js'
@@ -17,6 +17,14 @@ const events = [
   title(4, 'Renamed', user),
   title(5, 'Renamed', user),
 ]
+
+test('the shipped JavaScript has no runtime imports from the shared session list', () => {
+  const root = new URL('../', import.meta.url)
+  const modules = readdirSync(new URL('lib/', root), { recursive: true }).filter(path => path.endsWith('.js'))
+  for (const path of ['index.js', 'client.js', ...modules.map(name => `lib/${name}`)]) {
+    assert.doesNotMatch(readFileSync(new URL(path, root), 'utf8'), /['"]@miorin\/dsh-session-list(?:\/|['"])/, path)
+  }
+})
 
 test('keeps accepted title writes in sequence order, including identical and inherited titles', () => {
   assert.deepEqual(titleHistory(events, 4), [
@@ -156,7 +164,11 @@ test('the route and tool share history edits and release their storage, observat
     items: [{ sessionId: 'example-session', title: 'Initial' }], hasMore: false,
   })
   assert.deepEqual(await (await search('iNITIAL', 'unarchived')).json(), { items: [], hasMore: false })
-  assert.equal((await search('iNITIAL', 'unsupported')).status, 400)
+  for (const scope of ['', 'only', 'unsupported']) {
+    const rejected = await search('iNITIAL', scope)
+    assert.equal(rejected.status, 400)
+    assert.deepEqual(await rejected.json(), { error: 'invalid-query' })
+  }
   writeFailure = true
   assert.equal((await post(3, 'Failed')).status, 500)
   assert.equal((await read()).find(row => row.seq === 3).editedTitle, '历史 标题')

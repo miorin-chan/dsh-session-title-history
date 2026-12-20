@@ -1,11 +1,7 @@
-import { TITLE_SEARCH_LIMIT, TITLE_SEARCH_PATH, type TitleSearchArchive, type TitleSearchHit, type TitleSearchPage } from './search.js'
+import type { HistorySearchOutcome, SearchArchive } from '@miorin/dsh-session-list/search'
+import { TITLE_SEARCH_LIMIT, TITLE_SEARCH_PATH, type TitleSearchHit, type TitleSearchPage } from './search.js'
 
-type LoadHistoryHits = (query: string, signal: AbortSignal, archive: TitleSearchArchive) => Promise<TitleSearchPage | 'timeout' | 'unavailable'>
-export type HistorySearchOutcome = {
-  readonly status: 'ready'
-  readonly items: readonly { sessionId: TitleSearchHit['sessionId']; snippet: string }[]
-  readonly hasMore: boolean
-} | { readonly status: 'timeout' | 'unavailable' }
+type LoadHistoryHits = (query: string, signal: AbortSignal, archive: SearchArchive) => Promise<TitleSearchPage | 'timeout' | 'unavailable'>
 
 const CLIENT_DEADLINE_MS = 5000
 
@@ -14,7 +10,7 @@ function titleHit(value: unknown): value is TitleSearchHit {
     && typeof value.sessionId === 'string' && value.sessionId.length > 0 && typeof value.title === 'string'
 }
 
-async function loadHistoryHits(query: string, signal: AbortSignal, archive: TitleSearchArchive): ReturnType<LoadHistoryHits> {
+async function loadHistoryHits(query: string, signal: AbortSignal, archive: SearchArchive): ReturnType<LoadHistoryHits> {
   const url = new URL(TITLE_SEARCH_PATH.slice(1), document.baseURI)
   url.searchParams.set('q', query)
   if (archive !== 'all') url.searchParams.set('archive', archive)
@@ -35,7 +31,7 @@ export function createHistorySearch(
   load: LoadHistoryHits = loadHistoryHits,
   deadlineAfter: () => AbortSignal = () => AbortSignal.timeout(CLIENT_DEADLINE_MS),
 ) {
-  return async (query: string, signal: AbortSignal, archive: TitleSearchArchive = 'all'): Promise<HistorySearchOutcome> => {
+  return async (query: string, signal: AbortSignal, archive: SearchArchive = 'all'): Promise<HistorySearchOutcome> => {
     signal.throwIfAborted()
     if (lifetime.aborted) return { status: 'unavailable' }
     const deadline = deadlineAfter()

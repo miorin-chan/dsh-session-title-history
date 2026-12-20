@@ -6,10 +6,11 @@ import type {} from '@deepseek-ai/dsh-storage-domain'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-workspace'
+import { isSearchArchive } from '@miorin/dsh-session-list/search'
 import type { ZodType } from 'zod'
 import { createHistory, HistoryEditError, HISTORY_PATH, isTitleSequence } from '../lib/history.js'
 import { titleHistoryTool } from '../lib/tool.js'
-import { isTitleSearchArchive, TITLE_SEARCH_PATH, TITLE_SEARCH_QUERY_MAX } from '../lib/search.js'
+import { TITLE_SEARCH_PATH, TITLE_SEARCH_QUERY_MAX } from '../lib/search.js'
 import { createTitleIndex } from '../lib/title-index.js'
 
 export const inject = ['connection', 'sessionQuery', 'sessionController', 'storageDomain', 'tools', 'sessionPersistence', 'sessions']
@@ -123,7 +124,7 @@ export async function apply(ctx: Context): Promise<void> {
       const params = new URL(request.url).searchParams
       const query = params.get('q')?.trim()
       const archive = params.get('archive') ?? 'all'
-      if (!query || query.length > TITLE_SEARCH_QUERY_MAX || query.includes('\0') || !isTitleSearchArchive(archive)) {
+      if (!query || query.length > TITLE_SEARCH_QUERY_MAX || query.includes('\0') || !isSearchArchive(archive)) {
         return Response.json({ error: 'invalid-query' }, { status: 400, headers })
       }
       const signal = AbortSignal.any([request.signal, lifetime.signal])

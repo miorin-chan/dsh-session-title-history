@@ -26,11 +26,23 @@
 
 ## 会话搜索接入
 
-客户端发布可选 Cordis 服务 `sessionTitleHistorySearch`。
-`searchHistory(query, signal, archive?)` 只查历史标题，分别返回命中页、超时或不可用。
-调用方独立执行原有正文查询、边到边显示，按会话 ID 合并两路。
+「常驻会话」和「查看归档会话」分别提供的侧栏都能搜索旧标题，任一插件单独启用时即可接入。
+「工作区切换」在会话列表和工作区树中接入同一服务，纯工作区选择器不查会话。
+各入口按需读取可选的 Cordis 服务 `sessionTitleHistorySearch`，停用本插件后仍可沿用原有搜索。
+
+客户端通过 `@miorin/dsh-session-list/search` 的 `TITLE_SEARCH_SERVICE` 注册服务，
+按 `SessionTitleHistorySearch` 校验接口。
+`searchHistory(query, signal, archive?)` 只查历史标题，归档范围可选 `unarchived`、`archived` 或 `all`（默认）。
+客户端将 Host 返回的标题转换为本地化摘要，返回命中页、超时或不可用。
+调用方独立执行原有正文查询，两路结果各自在就绪时显示，按会话 ID 合并。
 取消查询或卸载插件会中止对应的历史请求。前端历史请求期限为 5 秒，服务端等待首次索引的期限为 4.5 秒。
 单次请求超时不取消共享索引构建。构建期间已就绪的命中直接返回，并标明可能还有结果，空结果等索引构建完成。
+
+Host 入口使用共享的 `isSearchArchive` 校验 HTTP 参数。
+HTTP 路径、查询限制、原始标题页和索引由本插件维护。
+构建时只把所需的共享代码打入 Host 和 Client 入口。
+`lib/` 下的模块独立编译，只从共享库导入类型。
+发布包保留[共享库许可证](../LICENSE.dsh-session-list)，运行时无需解析共享库。
 
 宿主启动时后台按批读取可见普通会话，仅保留标题变更，不恢复 Agent，也不保留或修改完整日志。
 已打开的会话随着标题事件增量更新。
@@ -54,15 +66,18 @@
 
 ## 构建与验证
 
+先按[源码构建说明](../README.zh.md#从源码构建)准备共享库和本插件的依赖。
+修改源码后在插件目录执行以下检查。
+
 ```sh
-npm ci
-npm run build
+npm test
 npm run check
-npm pack --dry-run
+npm pack --dry-run --json
 ```
 
 从工作区根目录运行 `node tools/new-dsh-plugin/cli.mts --check plugins/dsh-session-title-history`。
 升级 DSH 后重新核对会话日志字段、菜单入口、弹窗、分叉标记、独立开关、重命名接口与 `session/rename` 权限判定。
-三入口集成可从工作区根目录运行 `node tools/dsh-web-drive/verify-title-history-search.mts`，
-用临时 Web profile 对照是否安装本插件。
+从工作区根目录运行 `node tools/dsh-web-drive/verify-title-history-search.mts`，
+可在临时 Web profile 对照是否安装本插件，覆盖「常驻会话」侧栏和「工作区切换」的两个快捷键弹窗。
 脚本在两组临时 profile 都启用原生正文索引，本插件不改变正文索引的启停状态。
+另需在仅由「查看归档会话」提供侧栏时核对旧标题搜索和归档筛选。

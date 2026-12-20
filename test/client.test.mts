@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
+import { createHistorySearch as connectHistorySearch, TITLE_SEARCH_SERVICE } from '@miorin/dsh-session-list/search'
 import { renameSession } from '../src/client/rename.ts'
 import { createHistorySearch } from '../lib/client-search.js'
 
@@ -15,14 +16,12 @@ const plugin = registration.factory(name => name === '@deepseek-ai/dsh-client-ui
   ? { IconClockOutlineRegular: () => null }
   : require(name))
 
-test('registers one native session action with a keyed icon and disposes its resources', () => {
-  assert.equal(registration.id, `@miorin/${id}`)
-  assert.deepEqual(plugin.inject, ['locale', 'slots', 'contextMenus', 'sessions'])
+function mountClient() {
   const entries = new Map()
+  const services = new Map()
   const disposers = []
   let dictionaries
   let contribution
-  let searchService
   const locale = {
     register(namespace, copy) {
       assert.equal(namespace, id)
@@ -31,15 +30,14 @@ test('registers one native session action with a keyed icon and disposes its res
     },
     bind(namespace) {
       assert.equal(namespace, id)
-      return key => dictionaries.en[key]
+      return (key, params) => dictionaries.en[key].replace('{title}', () => params.title)
     },
   }
   plugin.apply({
     effect: effect => disposers.push(effect()),
     provide(name, value) {
-      assert.equal(name, 'sessionTitleHistorySearch')
-      searchService = value
-      disposers.push(() => { searchService = undefined })
+      services.set(name, value)
+      disposers.push(() => services.delete(name))
     },
     locale,
     sessions: {},
@@ -60,7 +58,20 @@ test('registers one native session action with a keyed icon and disposes its res
       },
     },
   })
-  assert.equal(typeof searchService.searchHistory, 'function')
+  return {
+    entries, services, locale,
+    get dictionaries() { return dictionaries },
+    get contribution() { return contribution },
+    dispose() { for (const dispose of disposers.reverse()) dispose() },
+  }
+}
+
+test('registers one native session action with a keyed icon and disposes its resources', () => {
+  assert.equal(registration.id, `@miorin/${id}`)
+  assert.deepEqual(plugin.inject, ['locale', 'slots', 'contextMenus', 'sessions'])
+  const client = mountClient()
+  const { entries, services, dictionaries, contribution, locale } = client
+  assert.deepEqual([...services.keys()], ['sessionTitleHistorySearch'])
   assert.deepEqual([...entries.keys()], ['shell.overlay', 'contextMenu.icon'])
   assert.equal(contribution.target, 'session')
   assert.equal(contribution.order, 449)
@@ -70,11 +81,35 @@ test('registers one native session action with a keyed icon and disposes its res
   assert.equal(typeof run, 'function')
   assert.deepEqual(Object.keys(dictionaries).sort(), ['de', 'en', 'es', 'fr', 'ja', 'pt', 'ru', 'zh'])
   for (const copy of Object.values(dictionaries)) assert.deepEqual(Object.keys(copy), Object.keys(dictionaries.en))
-  for (const dispose of disposers.reverse()) dispose()
+  client.dispose()
   assert.equal(entries.size, 0)
-  assert.equal(dictionaries, undefined)
-  assert.equal(contribution, undefined)
-  assert.equal(searchService, undefined)
+  assert.equal(client.dictionaries, undefined)
+  assert.equal(client.contribution, undefined)
+  assert.equal(services.size, 0)
+})
+
+test('the shared list can query the registered service in every archive scope until disposal', async t => {
+  globalThis.document = { baseURI: 'https://example.test/profile/' }
+  t.after(() => { delete globalThis.document })
+  const requests = []
+  t.mock.method(globalThis, 'fetch', async url => {
+    requests.push(url.pathname + url.search)
+    return Response.json({ items: [{ sessionId: 'history', title: 'Old label' }], hasMore: false })
+  })
+  const client = mountClient()
+  const search = connectHistorySearch(client.services)
+  const service = client.services.get(TITLE_SEARCH_SERVICE)
+  const signal = new AbortController().signal
+  const expected = { status: 'ready', items: [{ sessionId: 'history', snippet: 'Matched past title: Old label' }], hasMore: false }
+  for (const scope of ['archived', 'unarchived', 'all']) {
+    assert.deepEqual(await search('old', signal, scope), expected)
+  }
+  assert.deepEqual(await service.searchHistory('old', signal), expected)
+  client.dispose()
+  assert.equal(search('old', signal, 'all'), undefined)
+  assert.deepEqual(await service.searchHistory('old', signal), { status: 'unavailable' })
+  const path = '/profile/api/session-title-history/search?q=old'
+  assert.deepEqual(requests, [`${path}&archive=archived`, `${path}&archive=unarchived`, path, path])
 })
 
 test('history search retains archive scope, localizes hits and distinguishes empty, timeout and unavailable', async () => {

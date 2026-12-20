@@ -47,8 +47,9 @@ Node.js 22.18 or newer runs the `.test.mts` files directly.
 - Use TypeScript for plugin source unless otherwise specified.
   Use the workspace TypeScript base for plugins written in TypeScript.
   Put Host, Client, and private module sources under `src/host/`, `src/client/`, and `src/lib/` as needed.
-  The build generates `index.js`, `client.js`, `lib/history.js`, and `lib/tool.js`.
+  The build bundles `index.js` and `client.js` and compiles `lib/*.js` individually.
   Git ignores these files, and the npm tarball includes them.
+  Use only type imports from `@miorin/dsh-session-list/search` in `src/lib/`.
 - Keep Plugin Manager metadata in `locale/*.json` and runtime translations in `LABELS` in the Client source.
 - The client test uses a fake `ctx` to check registration, resources, and cleanup.
 - `docs/scripts/reflow` is the standalone documentation formatter and requires Python 3.11 or newer.
@@ -92,8 +93,8 @@ Update `CHANGELOG.md` when releasing.
 
 ## Verification
 
-- In a fresh checkout, run `npm ci` in the project directory to install locked dependencies and build.
-  After editing source, run `npm run build` to refresh the runtime files before `npm run check`.
+- In a fresh checkout, follow the [source build instructions](README.md#build-from-source) for both packages.
+  After editing source, run `npm test` to rebuild and test, then `npm run check` and `npm pack --dry-run --json`.
 - From the workspace root, run `node tools/new-dsh-plugin/cli.mts --check plugins/<id>` to check the manifest,
   locale JSON, and the other scaffold files.
 - Use a disposable profile for installation tests.

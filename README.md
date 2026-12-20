@@ -8,18 +8,35 @@ Click the pencil beside the current title to rename the session in the dialog.
 The previous name stays in the history. Click **↗** beside a past title to make it current again.
 These actions appear while the current connection may rename the session.
 An Agent in the conversation can list, edit, or restore past titles through the `session_title_history` tool.
-With **Watched sessions** or **Workspace Switcher** also enabled, search for past titles directly
-in their sidebar or shortcut dialogs.
 
-For DeepSeek Harness `0.2.2-rc.5` on Desktop and Web.
-Enable **Session title history** in **Session Atlas**.
-For a standalone install from source, run `npm ci` in the checkout to build the plugin,
-then select that directory in **Plugins → Add plugin**.
-Use one installation route per profile because both use the same plugin row.
+To search for past titles in the sidebar, enable **Watched sessions** or **View archived chats**.
+Either plugin works on its own with title history.
+**Workspace Switcher** also searches past titles in the **Mod+K** session list and the **Mod+Shift+K** workspace tree.
+Each search respects its archive filter.
 
 History includes title events still present in the session log, including writes made before installation.
 A manually requested regeneration is labeled by its generator.
 DSH uses its rename API to append a number when it forks a session, so that entry also appears as **Manual edit**.
+
+## Installation
+
+Requires DeepSeek Harness `>=0.3.0-alpha.1 <0.3.1-0` on Desktop or Web.
+Enable **Session title history** in **Session Modular Improvement Plan**
+or select the built plugin directory under **Plugins → Add plugin**.
+Use one installation route per profile because both use the same plugin row.
+The build includes the shared search code.
+No separate library installation is needed.
+
+## Build from source
+
+Use Node.js 22.18 or later and pnpm.
+Place the shared library checkout at `../../packages/dsh-session-list` relative to this plugin directory.
+Run both commands from the plugin directory.
+
+```sh
+pnpm --dir ../../packages/dsh-session-list install --frozen-lockfile
+pnpm install --frozen-lockfile
+```
 
 ## Screenshots
 

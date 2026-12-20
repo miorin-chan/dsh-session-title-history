@@ -7,13 +7,13 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { ContextMenuTargetMap } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type { GlobalStandardProps, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import { TITLE_SEARCH_SERVICE, type SessionTitleHistorySearch } from '@miorin/dsh-session-list/search'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { displayTitleOf, groupTitleHistory, HISTORY_PATH, isTitleSequence } from '../lib/history.js'
 import type { TitleHistoryGroup, TitleRevision } from '../lib/history.js'
 import { labels } from './locale.js'
 import { renameSession } from './rename.js'
 import { createHistorySearch } from '../lib/client-search.js'
-import { TITLE_SEARCH_SERVICE } from '../lib/search.js'
 
 const ID = 'dsh-session-title-history'
 const MENU_ICON = 'contextMenu.icon'
@@ -520,7 +520,7 @@ export function apply(ctx: Context): void {
       title => menuLabel('matchedPastTitle', { title }),
       searchLifetime.signal,
     ),
-  })
+  } satisfies SessionTitleHistorySearch)
   let target: Target | null = null
   const listeners = new Set<() => void>()
   const subscribe = (listener: () => void) => {
