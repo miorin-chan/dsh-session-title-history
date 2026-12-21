@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "owner": "@miorin/dsh-session-title-history",
+  "items": [
+    {
+      "id": "enabled",
+      "control": "switch",
+      "title": {
+        "de": "Sitzungstitelverlauf",
+        "en": "Session title history",
+        "es": "Historial de títulos de sesión",
+        "fr": "Historique des titres de session",
+        "ja": "セッションのタイトル履歴",
+        "pt": "Histórico de títulos da sessão",
+        "ru": "История заголовков сессии",
+        "zh": "会话标题历史"
+      },
+      "options": [
+        {
+          "id": "on",
+          "label": {
+            "de": "Ein",
+            "en": "On",
+            "es": "Activado",
+            "fr": "Activé",
+            "ja": "オン",
+            "pt": "Ativado",
+            "ru": "Вкл.",
+            "zh": "开启"
+          },
+          "target": { "enabled": true }
+        },
+        {
+          "id": "off",
+          "label": {
+            "de": "Aus",
+            "en": "Off",
+            "es": "Desactivado",
+            "fr": "Désactivé",
+            "ja": "オフ",
+            "pt": "Desativado",
+            "ru": "Выкл.",
+            "zh": "关闭"
+          },
+          "target": { "enabled": false }
+        }
+      ]
+    }
+  ]
+}
