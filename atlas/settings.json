@@ -5,6 +5,7 @@
     {
       "id": "enabled",
       "control": "switch",
+      "group": "@miorin/dsh-atlas-profile#find",
       "title": {
         "de": "Sitzungstitelverlauf",
         "en": "Session title history",
