@@ -46,8 +46,7 @@ Host 入口使用共享的 `isSearchArchive` 校验 HTTP 参数。
 HTTP 路径、查询限制、原始标题页和索引由本插件维护。
 构建时只把所需的共享代码打入 Host 和 Client 入口。
 `lib/` 下的模块独立编译，只从共享库导入类型。
-发布包保留[共享会话列表库许可证](../LICENSE.dsh-session-list)与[全局浮层库许可证](../LICENSE.dsh-global-overlay)，
-运行时无需解析共享库。
+运行时无需解析共享库；第三方开源署名见 [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)。
 
 宿主启动时后台按批读取可见普通会话，仅保留标题变更，不恢复 Agent，也不保留或修改完整日志。
 已打开的会话随着标题事件增量更新。

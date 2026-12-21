@@ -32,8 +32,7 @@
     "README.zh.md",
     "lib",
     "LICENSE",
-    "LICENSE.dsh-global-overlay",
-    "LICENSE.dsh-session-list"
+    "THIRD-PARTY-NOTICES.md"
   ],
   "engines": {
     "dsh": ">=0.3.0-alpha.1 <0.3.1-0"
