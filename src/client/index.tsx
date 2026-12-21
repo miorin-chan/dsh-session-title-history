@@ -7,6 +7,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { ContextMenuTargetMap } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type { GlobalStandardProps, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import { OVERLAY_MODAL, OverlayOutlet, getOverlayManager } from '@miorin/dsh-global-overlay'
 import { TITLE_SEARCH_SERVICE, type SessionTitleHistorySearch } from '@miorin/dsh-session-list/search'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { displayTitleOf, groupTitleHistory, HISTORY_PATH, isTitleSequence } from '../lib/history.js'
@@ -43,6 +44,7 @@ type ModalProps = {
   title: string
   closeLabel: string
   onClose: () => void
+  shortcutModal?: string
   children: React.ReactNode
 }
 
@@ -142,7 +144,7 @@ function nativePrimitives(): Partial<Primitives> {
   }
 }
 
-function BrowserModal({ title, closeLabel, onClose, children }: ModalProps) {
+function BrowserModal({ title, closeLabel, onClose, shortcutModal, children }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const heading = useId()
   useEffect(() => {
@@ -152,6 +154,7 @@ function BrowserModal({ title, closeLabel, onClose, children }: ModalProps) {
     return () => node.close()
   }, [])
   return <dialog ref={ref} className="title-history-dialog" aria-labelledby={heading}
+    data-shortcut-modal={shortcutModal}
     onCancel={event => { event.preventDefault(); onClose() }}
     onClick={event => {
       if (event.target !== event.currentTarget) return
@@ -383,7 +386,7 @@ function HistoryList({ rows, t, language, ui, edit, restore, busy }: {
   })}</ol>
 }
 
-function HistoryContent({ target, t, language, ui, canRename, liveTitle, rename }: {
+function HistoryContent({ target, t, language, ui, canRename, liveTitle, rename, onEditingChange }: {
   target: Target
   t: Translation
   language: string
@@ -391,6 +394,7 @@ function HistoryContent({ target, t, language, ui, canRename, liveTitle, rename 
   canRename: boolean
   liveTitle: string | undefined
   rename: (title: string) => Promise<string>
+  onEditingChange?: (editing: boolean) => void
 }) {
   const { Button } = ui
   const [state, setState] = useState<LoadState>({ status: 'loading' })
@@ -403,6 +407,7 @@ function HistoryContent({ target, t, language, ui, canRename, liveTitle, rename 
   const titleIsCurrent = liveTitle === undefined || latest === liveTitle
   const needsHistory = !editing && !pending
     && (state.status === 'loading' || (state.status === 'loaded' && !titleIsCurrent))
+  useEffect(() => { onEditingChange?.(editing) }, [editing, onEditingChange])
   useEffect(() => {
     if (!needsHistory) return
     const controller = new AbortController()
@@ -513,6 +518,8 @@ export function apply(ctx: Context): void {
   const ui = nativePrimitives()
   const { Modal, IconClockOutlineRegular } = ui
   const menuLabel = ctx.locale.bind(ID)
+  const overlay = getOverlayManager().register(ID)
+  ctx.effect(() => () => { overlay.dispose() }, `${ID}: overlay provider`)
   const searchLifetime = new AbortController()
   ctx.effect(() => () => searchLifetime.abort(), `${ID}: search lifetime`)
   ctx.provide(TITLE_SEARCH_SERVICE, {
@@ -533,61 +540,65 @@ export function apply(ctx: Context): void {
     for (const listener of listeners) listener()
   }
   let transitionFrame: number | undefined
-  let returnFocus: HTMLElement | undefined
   const cancelTransition = () => {
     if (transitionFrame === undefined) return
     cancelAnimationFrame(transitionFrame)
     transitionFrame = undefined
   }
+  ctx.effect(() => overlay.subscribe(() => {
+    if (!overlay.isOpen()) setTarget(null)
+  }), `${ID}: overlay state`)
   ctx.effect(() => cancelTransition, `${ID}: menu focus handoff`)
   const open = (selected: Target) => {
     cancelTransition()
     // Let the native menu return focus to the trigger before opening the dialog.
     transitionFrame = requestAnimationFrame(() => {
       transitionFrame = undefined
-      const focused = document.activeElement
-      returnFocus = focused instanceof HTMLElement && focused !== document.body ? focused : undefined
       setTarget(selected)
+      overlay.open()
     })
   }
   const close = () => {
     cancelTransition()
-    setTarget(null)
-    const trigger = returnFocus
-    returnFocus = undefined
-    if (trigger === undefined) return
-    transitionFrame = requestAnimationFrame(() => {
-      transitionFrame = undefined
-      if (trigger.isConnected && document.activeElement === document.body) trigger.focus({ preventScroll: true })
-    })
+    if (overlay.isOpen()) overlay.close()
+    else setTarget(null)
   }
 
   function HistoryOverlay({ t, useSessionAccess, useSessions }: PropsLocale<typeof ID> & SessionProps) {
     const selected = useSyncExternalStore(subscribe, getTarget)
-    if (!selected) return <style>{css}</style>
-    return <><style>{css}</style><HistoryDialog t={t} target={selected}
-      useSessionAccess={useSessionAccess} useSessions={useSessions} /></>
+    return <>
+      <style>{css}</style>
+      <OverlayOutlet overlay={overlay}>
+        {selected ? <HistoryDialog t={t} target={selected}
+          useSessionAccess={useSessionAccess} useSessions={useSessions} /> : null}
+      </OverlayOutlet>
+    </>
   }
 
   /** The open dialog, mounted per opening so the Session hooks keep a stable call order. */
   function HistoryDialog({ t, target, useSessionAccess, useSessions }: { t: Translation; target: Target } & SessionProps) {
     const canRename = useSessionAccess(target.sessionId, RENAME_ACCESS)
     const liveTitle = useSessions((snapshot: SessionListState) => snapshot.byId[target.sessionId]?.title)
+    const [editing, setEditing] = useState(false)
+    const [renaming, setRenaming] = useState(false)
     const renamePending = useRef(false)
     const closeDialog = () => { if (!renamePending.current) close() }
     const rename = async (title: string) => {
       renamePending.current = true
+      setRenaming(true)
       try {
         return await renameSession(ctx.sessions, target.sessionId, title)
       } finally {
         renamePending.current = false
+        setRenaming(false)
       }
     }
+    const shortcutModal = editing || renaming ? undefined : OVERLAY_MODAL
     const content = <HistoryContent key={target.sessionId} target={target} t={t} language={ctx.locale.getLocale().active}
-      ui={ui} canRename={canRename} liveTitle={liveTitle} rename={rename} />
+      ui={ui} canRename={canRename} liveTitle={liveTitle} rename={rename} onEditingChange={setEditing} />
     return Modal
-      ? <Modal open className="title-history-modal" contentClassName="title-history-modal-content" onClose={closeDialog} title={t('history')} closeLabel={t('close')}>{content}</Modal>
-      : <BrowserModal onClose={closeDialog} title={t('history')} closeLabel={t('close')}>{content}</BrowserModal>
+      ? <Modal open shortcutModal={shortcutModal} className="title-history-modal" contentClassName="title-history-modal-content" onClose={closeDialog} title={t('history')} closeLabel={t('close')}>{content}</Modal>
+      : <BrowserModal shortcutModal={shortcutModal} onClose={closeDialog} title={t('history')} closeLabel={t('close')}>{content}</BrowserModal>
   }
 
   ctx.effect(() => ctx.slots.inject(OVERLAY, () => ctx.slots.register({ name: OVERLAY, id: ID, locale: ID }, HistoryOverlay)), `${ID}: overlay`)

@@ -93,7 +93,7 @@ Update `CHANGELOG.md` when releasing.
 
 ## Verification
 
-- In a fresh checkout, follow the [source build instructions](README.md#build-from-source) for both packages.
+- In a fresh checkout, follow the [source build instructions](README.md#build-from-source) for the shared packages.
   After editing source, run `npm test` to rebuild and test, then `npm run check` and `npm pack --dry-run --json`.
 - From the workspace root, run `node tools/new-dsh-plugin/cli.mts --check plugins/<id>` to check the manifest,
   locale JSON, and the other scaffold files.

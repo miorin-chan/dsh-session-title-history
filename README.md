@@ -8,6 +8,10 @@ Click the pencil beside the current title to rename the session in the dialog.
 The previous name stays in the history. Click **↗** beside a past title to make it current again.
 These actions appear while the current connection may rename the session.
 An Agent in the conversation can list, edit, or restore past titles through the `session_title_history` tool.
+The dialog shares one global overlay slot with the workspace switcher's session
+and workspace dialogs and the Activity hub dialog.
+While you are not editing a title, their shortcuts replace it and closing restores focus to where you opened it;
+while you are editing or saving, those shortcuts leave it alone.
 
 To search for past titles in the sidebar, enable **Watched sessions** or **View archived chats**.
 Either plugin works on its own with title history.
@@ -29,11 +33,12 @@ No separate library installation is needed.
 
 ## Build from source
 
-Use Node.js 22.18 or later and pnpm.
-Place the shared library checkout at `../../packages/dsh-session-list` relative to this plugin directory.
-Run both commands from the plugin directory.
+Use Node.js 22.18 or later and pnpm. Place the shared library checkouts at `../../packages/dsh-session-list`
+and `../../packages/dsh-global-overlay` relative to this plugin directory.
+Run these commands from the plugin directory.
 
 ```sh
+pnpm --dir ../../packages/dsh-global-overlay install --frozen-lockfile
 pnpm --dir ../../packages/dsh-session-list install --frozen-lockfile
 pnpm install --frozen-lockfile
 ```

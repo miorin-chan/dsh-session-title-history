@@ -13,8 +13,12 @@
 客户端向 `contextMenus` 注册原生会话菜单项，排在「复制会话 ID」上一项，并通过 `contextMenu.icon` 提供原生时钟图标。
 标题历史与复制会话 ID 共用组首分隔线。
 `0.2.2-rc.5` 的注册接口只允许贡献方设置自己的分隔线，因此样式在这两个原生菜单行相邻时隐藏复制项原来的分隔线。
-弹窗由 `shell.overlay` 挂载，复用宿主的 `Modal`、`Button`、`Input` 和 `Tooltip`。
-历史列表默认折叠组内的同名写入。标题旁的原生 `Tag` 标出折叠条数，点击标题展开或收起。
+标题历史弹窗注册为 `@miorin/dsh-global-overlay` 的提供方，由 `OverlayOutlet` 仅在激活时挂载，
+复用宿主的 `Modal`、`Button`、`Input` 和 `Tooltip`。
+弹窗根元素声明共享的 `dsh-global-overlay` 快捷键作用域；行内编辑或标题写入进行期间不声明该作用域，
+快捷键不会切走未保存的编辑。
+关闭后由共享管理器把焦点恢复到打开前的控件。历史列表默认折叠组内的同名写入。
+标题旁的原生 `Tag` 标出折叠条数，点击标题展开或收起。
 悬停、聚焦或点按「自动生成」可查看标题提供方及模型。
 首行当前标题旁的铅笔打开行内输入。保存或取消后焦点回到当前标题的铅笔，保存失败时保留草稿并显示原因。
 文字不同于当前标题的旧标题提供右上箭头，用于一键设回。
@@ -42,7 +46,8 @@ Host 入口使用共享的 `isSearchArchive` 校验 HTTP 参数。
 HTTP 路径、查询限制、原始标题页和索引由本插件维护。
 构建时只把所需的共享代码打入 Host 和 Client 入口。
 `lib/` 下的模块独立编译，只从共享库导入类型。
-发布包保留[共享库许可证](../LICENSE.dsh-session-list)，运行时无需解析共享库。
+发布包保留[共享会话列表库许可证](../LICENSE.dsh-session-list)与[全局浮层库许可证](../LICENSE.dsh-global-overlay)，
+运行时无需解析共享库。
 
 宿主启动时后台按批读取可见普通会话，仅保留标题变更，不恢复 Agent，也不保留或修改完整日志。
 已打开的会话随着标题事件增量更新。
@@ -76,7 +81,8 @@ npm pack --dry-run --json
 ```
 
 从工作区根目录运行 `node tools/new-dsh-plugin/cli.mts --check plugins/dsh-session-title-history`。
-升级 DSH 后重新核对会话日志字段、菜单入口、弹窗、分叉标记、独立开关、重命名接口与 `session/rename` 权限判定。
+升级 DSH 后重新核对会话日志字段、菜单入口、共享浮层切换、编辑保护、焦点恢复、分叉标记、
+独立开关、重命名接口与 `session/rename` 权限判定。
 从工作区根目录运行 `node tools/dsh-web-drive/verify-title-history-search.mts`，
 可在临时 Web profile 对照是否安装本插件，覆盖「常驻会话」侧栏和「工作区切换」的两个快捷键弹窗。
 脚本在两组临时 profile 都启用原生正文索引，本插件不改变正文索引的启停状态。

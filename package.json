@@ -31,6 +31,7 @@
     "README.zh.md",
     "lib",
     "LICENSE",
+    "LICENSE.dsh-global-overlay",
     "LICENSE.dsh-session-list"
   ],
   "engines": {
@@ -79,11 +80,14 @@
     "@deepseek-ai/dsh-storage-domain": "0.3.0-rc.4",
     "@deepseek-ai/dsh-tools": "0.3.0-rc.4",
     "@deepseek-ai/dsh-workspace": "0.3.0-rc.4",
+    "@miorin/dsh-global-overlay": "link:../../packages/dsh-global-overlay",
     "@miorin/dsh-session-list": "link:../../packages/dsh-session-list",
     "@types/node": "22.20.5",
     "@types/react": "19.3.3",
     "esbuild": "0.28.2",
+    "jsdom": "26.1.0",
     "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "5.7.3",
     "zod": "4.6.6"
   },
