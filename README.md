@@ -24,7 +24,6 @@ DSH uses its rename API to append a number when it forks a session, so that entr
 
 ## Installation
 
-Requires DeepSeek Harness `>=0.3.0-alpha.1 <0.3.1-0` on Desktop or Web.
 Enable **Session title history** in **Session Modular Improvement Plan**
 or select the built plugin directory under **Plugins → Add plugin**.
 Use one installation route per profile because both use the same plugin row.
