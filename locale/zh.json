@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "会话标题历史",
-    "description": "查看会话标题何时修改、由谁生成，并把过去的标题一键设回当前标题。",
+    "description": "在会话的「⋯」菜单中查看过去的标题和修改时间，一键恢复旧标题。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

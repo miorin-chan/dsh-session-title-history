@@ -1,7 +1,6 @@
 {
   "meta": {
     "title": "Sitzungstitelverlauf",
-    "description": "Zeigt, wann jeder Sitzungstitel erstellt oder geändert wurde, und wendet einen früheren Titel mit einem Klick wieder an.",
-    "detail": "docs/DETAIL.de.md"
+    "description": "Zeigt im ⋯-Menü einer Sitzung frühere Titel und den Zeitpunkt der Änderung. Ein Klick stellt einen alten Titel wieder her."
   }
 }

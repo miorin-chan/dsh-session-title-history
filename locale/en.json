@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Session title history",
-    "description": "See when each session title was generated or edited, and reuse a past title in one click.",
-    "detail": "docs/DETAIL.en.md"
+    "description": "See earlier titles of a session and when they changed, and restore one with a click. Open it from the session’s ⋯ menu.",
+    "detail": "docs/DETAIL.md"
   }
 }

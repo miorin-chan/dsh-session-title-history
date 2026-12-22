@@ -1,7 +1,6 @@
 {
   "meta": {
     "title": "Histórico de títulos da sessão",
-    "description": "Veja quando cada título de sessão foi gerado ou editado e reutilize um título anterior com um clique.",
-    "detail": "docs/DETAIL.pt.md"
+    "description": "Veja no menu ⋯ da sessão os títulos anteriores e quando mudaram, e recupere um deles com um clique."
   }
 }
