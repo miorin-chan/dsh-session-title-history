@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { apply, inject } from '../index.js'
 import { groupTitleHistory, HISTORY_PATH, titleHistory } from '../lib/history.js'
 import { TITLE_SEARCH_LIMIT, TITLE_SEARCH_PATH } from '../lib/search.js'
-import { awaitIndex, createTitleIndex } from '../lib/title-index.js'
+import { awaitIndex, createTitleIndex, TITLE_INDEX_CACHE_VERSION } from '../lib/title-index.js'
 
 const user = { kind: 'user' }
 const provider = { kind: 'provider', provider: 'title-provider', model: { provider: 'fixture', model: 'model' } }
@@ -62,12 +62,14 @@ test('the route and tool share history edits and release their storage, observat
   let closed = false
   let writeFailure = false
   const edits = new Map()
+  let persistedGlobal
+  let persistenceOpens = 0
   await apply({
     effect: effect => disposers.push(effect()),
     on: () => {},
     sessionPersistence: {
       async list() { return [{ header: { id: 'example-session', cwd: '/example', createdAt: 1 }, revision: 'v1' }] },
-      async open() { return { async read() { return { events } }, async close() {} } },
+      async open() { persistenceOpens++; return { async read() { return { events } }, async close() {} } },
     },
     get(name) {
       if (name === 'sessions') return { list: () => [] }
@@ -77,6 +79,7 @@ test('the route and tool share history edits and release their storage, observat
     storageDomain: {
       async open(spec) {
         assert.equal(spec.name, 'session_title_history')
+        assert.equal(spec.version, 1)
         const { valueSchema } = spec.tables.edits
         assert.equal(valueSchema.parse('Title'), 'Title')
         assert.equal(valueSchema.safeParse('Title').success, true)
@@ -84,8 +87,18 @@ test('the route and tool share history edits and release their storage, observat
         assert.equal(valueSchema.safeParse(null).success, false)
         assert.throws(() => valueSchema.parse(''), TypeError)
         assert.throws(() => valueSchema.parse(42), TypeError)
+        assert.equal(spec.global.schema.safeParse(null).success, false)
+        assert.throws(() => spec.global.schema.parse(null), TypeError)
+        assert.deepEqual(spec.global.schema.parse({ sessions: {} }), { sessions: {} })
+        assert.equal(spec.global.schema.parse('corrupted'), 'corrupted')
+        assert.deepEqual(spec.global.initial, { sessions: {} })
+        persistedGlobal ??= spec.global.initial
         assert.ok(statSync(new URL('../index.js', import.meta.url)).size < 15_000)
         return {
+          global: {
+            get: () => persistedGlobal,
+            async set(value) { persistedGlobal = value },
+          },
           table(name) {
             assert.equal(name, 'edits')
             return {
@@ -187,6 +200,313 @@ test('the route and tool share history edits and release their storage, observat
   assert.equal(tool, undefined)
   assert.equal(readSignal.aborted, true)
   assert.equal(closed, true)
+  assert.equal(persistenceOpens, 1)
+  assert.ok(persistedGlobal.sessions['example-session'])
+
+  // Restarting apply against the same storage domain reuses the persisted cache without reopening logs.
+  const restartDisposers = []
+  const restartRoutes = new Map()
+  await apply({
+    effect: effect => restartDisposers.push(effect()),
+    on: () => {},
+    sessionPersistence: {
+      async list() { return [{ header: { id: 'example-session', cwd: '/example', createdAt: 1 }, revision: 'v1' }] },
+      async open() { assert.fail('reopened an unchanged cached session across restart') },
+    },
+    get(name) {
+      if (name === 'sessions') return { list: () => [] }
+      assert.equal(name, 'workspaceRegistry')
+      return { archivedSessionIds: ['example-session'] }
+    },
+    storageDomain: {
+      async open(spec) {
+        assert.equal(spec.name, 'session_title_history')
+        assert.equal(spec.version, 1)
+        return {
+          global: { get: () => persistedGlobal, async set(value) { persistedGlobal = value } },
+          table: () => ({ get: key => edits.get(key), async put(k, v) { edits.set(k, v) }, async delete(k) { return edits.delete(k) } }),
+          async close() {},
+        }
+      },
+    },
+    connection: { fetch: { register(next) { restartRoutes.set(next.path, next); return () => { restartRoutes.delete(next.path) } } } },
+    sessionController: {},
+    tools: { register() { return () => {} } },
+    sessionQuery: { observeSession() { assert.fail('observed a cold session') } },
+  })
+  const restartedSearch = await restartRoutes.get(TITLE_SEARCH_PATH).fetch(
+    new Request(`http://localhost${TITLE_SEARCH_PATH}?q=initial`),
+  )
+  assert.deepEqual(await restartedSearch.json(), {
+    items: [{ sessionId: 'example-session', title: 'Initial' }], hasMore: false,
+  })
+  for (const dispose of restartDisposers.reverse()) await dispose()
+})
+
+test('persisted cold index reuses cached sessions across restart without re-reading unchanged logs', async () => {
+  const signal = new AbortController().signal
+  const logs = new Map([
+    ['history-session', events],
+    ['single-title', [title(1, 'Only', fallback)]],
+    ['untitled', [events[1]]],
+  ])
+  const records = [
+    { header: { id: 'history-session', cwd: '/example', createdAt: 3 }, revision: 'rev-1' },
+    { header: { id: 'single-title', cwd: '/example', createdAt: 2 }, revision: 'rev-1' },
+    { header: { id: 'untitled', cwd: '/example', createdAt: 1 }, revision: 'rev-1' },
+  ]
+  const edits = new Map([[JSON.stringify(['history-session', 3, 1003, 'Generated']), 'Edited Past']])
+  let stored = { sessions: {} }
+  let writes = 0
+  const cache = {
+    get: () => stored,
+    async set(value) { writes++; stored = structuredClone(value) },
+  }
+  const reads = []
+  const persistence = {
+    async list() { return records },
+    async open(id) {
+      reads.push(id)
+      return { async read() { return { events: logs.get(id) } }, async close() {} }
+    },
+  }
+
+  const first = createTitleIndex(persistence, key => edits.get(key), async () => [], cache)
+  await first.refresh(signal)
+  assert.deepEqual(reads, ['history-session', 'single-title', 'untitled'])
+  assert.equal(writes, 1)
+  assert.deepEqual(first.search('edited'), {
+    items: [{ sessionId: 'history-session', title: 'Edited Past' }], hasMore: false,
+  })
+
+  // Simulate Host restart: fresh index instance over the same persisted cache.
+  reads.length = 0
+  const second = createTitleIndex(persistence, key => edits.get(key), async () => [], cache)
+  await second.refresh(signal)
+  assert.deepEqual(reads, [])
+  assert.equal(writes, 1, 'warm restart with no changes performs no cache writes')
+  assert.deepEqual(second.search('edited'), {
+    items: [{ sessionId: 'history-session', title: 'Edited Past' }], hasMore: false,
+  })
+  assert.deepEqual(second.search('initial'), {
+    items: [{ sessionId: 'history-session', title: 'Initial' }], hasMore: false,
+  })
+})
+
+test('persisted cold index rebuilds only sessions whose revision changed', async () => {
+  const signal = new AbortController().signal
+  const logs = new Map([
+    ['unchanged', events],
+    ['changed', [title(1, 'Alpha', fallback), title(2, 'Beta', user)]],
+  ])
+  let records = [
+    { header: { id: 'unchanged', cwd: '/example', createdAt: 2 }, revision: 'v1' },
+    { header: { id: 'changed', cwd: '/example', createdAt: 1 }, revision: 'v1' },
+  ]
+  let stored = { sessions: {} }
+  let writes = 0
+  const cache = {
+    get: () => stored,
+    async set(value) { writes++; stored = structuredClone(value) },
+  }
+  const reads = []
+  const persistence = {
+    async list() { return records },
+    async open(id) {
+      reads.push(id)
+      return { async read() { return { events: logs.get(id) } }, async close() {} }
+    },
+  }
+
+  await createTitleIndex(persistence, () => undefined, async () => [], cache).refresh(signal)
+  assert.equal(writes, 1)
+
+  logs.set('changed', [title(1, 'Alpha', fallback), title(2, 'Beta', user), title(3, 'Gamma', user)])
+  records = [
+    records[0],
+    { ...records[1], revision: 'v2' },
+  ]
+  reads.length = 0
+  const restarted = createTitleIndex(persistence, () => undefined, async () => [], cache)
+  await restarted.refresh(signal)
+  assert.deepEqual(reads, ['changed'])
+  assert.equal(writes, 2)
+  assert.deepEqual(restarted.search('beta'), {
+    items: [{ sessionId: 'changed', title: 'Beta' }], hasMore: false,
+  })
+
+  // Subsequent restart reuses the updated v2 cache without reading any logs.
+  reads.length = 0
+  const afterRestart = createTitleIndex(persistence, () => undefined, async () => [], cache)
+  await afterRestart.refresh(signal)
+  assert.deepEqual(reads, [])
+  assert.equal(writes, 2)
+  assert.deepEqual(afterRestart.search('beta'), {
+    items: [{ sessionId: 'changed', title: 'Beta' }], hasMore: false,
+  })
+})
+
+test('persisted cold index removes entries for deleted sessions without re-reading remaining ones', async () => {
+  const signal = new AbortController().signal
+  let records = [
+    { header: { id: 'kept', cwd: '/example', createdAt: 2 }, revision: 'v1' },
+    { header: { id: 'deleted', cwd: '/example', createdAt: 1 }, revision: 'v1' },
+  ]
+  let stored = { sessions: {} }
+  let writes = 0
+  const cache = {
+    get: () => stored,
+    async set(value) { writes++; stored = structuredClone(value) },
+  }
+  const reads = []
+  const persistence = {
+    async list() { return records },
+    async open(id) {
+      reads.push(id)
+      return { async read() { return { events } }, async close() {} }
+    },
+  }
+
+  const index = createTitleIndex(persistence, () => undefined, async () => [], cache)
+  await index.refresh(signal)
+  assert.deepEqual(Object.keys(stored.sessions).sort(), ['deleted', 'kept'])
+  assert.equal(writes, 1)
+
+  records = [records[0]]
+  reads.length = 0
+  await index.refresh(signal)
+  assert.deepEqual(reads, [])
+  assert.equal(writes, 2)
+  assert.deepEqual(Object.keys(stored.sessions), ['kept'])
+  assert.deepEqual(index.search('initial'), {
+    items: [{ sessionId: 'kept', title: 'Initial' }], hasMore: false,
+  })
+
+  // Deletion occurring while Host is offline is also cleaned up on restart.
+  stored.sessions['offline-deleted'] = { version: TITLE_INDEX_CACHE_VERSION, revision: 'v1', titles: [] }
+  reads.length = 0
+  const restarted = createTitleIndex(persistence, () => undefined, async () => [], cache)
+  await restarted.refresh(signal)
+  assert.deepEqual(reads, [])
+  assert.equal(writes, 3)
+  assert.deepEqual(Object.keys(stored.sessions), ['kept'])
+})
+
+test('corrupted, invalid, or version-mismatched cached entries rebuild per-session without breaking valid ones', async () => {
+  const signal = new AbortController().signal
+  const records = [
+    { header: { id: 'valid', cwd: '/example', createdAt: 5 }, revision: 'v1' },
+    { header: { id: 'wrong-version', cwd: '/example', createdAt: 4 }, revision: 'v1' },
+    { header: { id: 'malformed', cwd: '/example', createdAt: 3 }, revision: 'v1' },
+    { header: { id: 'bad-seq', cwd: '/example', createdAt: 2 }, revision: 'v1' },
+    { header: { id: 'duplicate-title', cwd: '/example', createdAt: 1 }, revision: 'v1' },
+  ]
+  let stored = {
+    sessions: {
+      valid: {
+        version: TITLE_INDEX_CACHE_VERSION,
+        revision: 'v1',
+        titles: [
+          { seq: 1, time: 1001, title: 'Cached Past' },
+          { seq: 2, time: 1002, title: 'Cached Current' },
+        ],
+      },
+      'wrong-version': {
+        version: TITLE_INDEX_CACHE_VERSION + 1,
+        revision: 'v1',
+        titles: [{ seq: 1, time: 1001, title: 'Stale Version' }],
+      },
+      malformed: 'corrupted-entry',
+      'bad-seq': {
+        version: TITLE_INDEX_CACHE_VERSION,
+        revision: 'v1',
+        titles: [
+          { seq: 4, time: 1004, title: 'Out Of Order' },
+          { seq: 2, time: 1002, title: 'Earlier Seq' },
+        ],
+      },
+      'duplicate-title': {
+        version: TITLE_INDEX_CACHE_VERSION,
+        revision: 'v1',
+        titles: [
+          { seq: 1, time: 1001, title: 'Same' },
+          { seq: 2, time: 1002, title: 'Same' },
+        ],
+      },
+    },
+  }
+  let writes = 0
+  const cache = {
+    get: () => stored,
+    async set(value) { writes++; stored = structuredClone(value) },
+  }
+  const reads = []
+  const persistence = {
+    async list() { return records },
+    async open(id) {
+      reads.push(id)
+      return { async read() { return { events } }, async close() {} }
+    },
+  }
+
+  const repaired = createTitleIndex(persistence, () => undefined, async () => [], cache)
+  await repaired.refresh(signal)
+  assert.deepEqual(reads, ['wrong-version', 'malformed', 'bad-seq', 'duplicate-title'])
+  assert.equal(writes, 1)
+  assert.deepEqual(repaired.search('cached past'), {
+    items: [{ sessionId: 'valid', title: 'Cached Past' }], hasMore: false,
+  })
+  assert.deepEqual(repaired.search('initial').items.map(item => item.sessionId), [
+    'wrong-version', 'malformed', 'bad-seq', 'duplicate-title',
+  ])
+
+  // After repair, a subsequent restart skips reading all sessions.
+  reads.length = 0
+  await createTitleIndex(persistence, () => undefined, async () => [], cache).refresh(signal)
+  assert.deepEqual(reads, [])
+  assert.equal(writes, 1)
+
+  // Whole-cache corruption also degrades cleanly and self-heals.
+  stored = 'not-an-object'
+  reads.length = 0
+  const rebuiltAll = createTitleIndex(persistence, () => undefined, async () => [], cache)
+  await rebuiltAll.refresh(signal)
+  assert.deepEqual(reads, ['valid', 'wrong-version', 'malformed', 'bad-seq', 'duplicate-title'])
+  assert.equal(writes, 2)
+  assert.equal(stored.sessions.valid.version, TITLE_INDEX_CACHE_VERSION)
+})
+
+test('a transient cache write failure does not block indexing and retries on the next reconciliation', async () => {
+  const signal = new AbortController().signal
+  const records = [{ header: { id: 'session-1', cwd: '/example', createdAt: 1 }, revision: 'v1' }]
+  let stored = { sessions: {} }
+  let failWrite = true
+  let writes = 0
+  const cache = {
+    get: () => stored,
+    async set(value) {
+      writes++
+      if (failWrite) throw new Error('disk full')
+      stored = structuredClone(value)
+    },
+  }
+  const reads = []
+  const index = createTitleIndex({
+    async list() { return records },
+    async open(id) { reads.push(id); return { async read() { return { events } }, async close() {} } },
+  }, () => undefined, async () => [], cache)
+
+  await index.refresh(signal)
+  assert.equal(index.ready, true)
+  assert.equal(writes, 1)
+  assert.deepEqual(index.search('initial'), { items: [{ sessionId: 'session-1', title: 'Initial' }], hasMore: false })
+  assert.deepEqual(stored, { sessions: {} })
+
+  failWrite = false
+  await index.refresh(signal)
+  assert.deepEqual(reads, ['session-1'], 'did not re-read unchanged log while retrying cache write')
+  assert.equal(writes, 2)
+  assert.ok(stored.sessions['session-1'])
 })
 
 test('320 cold sessions are read once; searches make no storage calls and reconciliation reads only changed revisions', async () => {

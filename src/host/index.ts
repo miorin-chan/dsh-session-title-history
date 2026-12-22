@@ -34,10 +34,24 @@ const nonEmptyStringSchema = {
   },
 } as unknown as ZodType<string>
 
+const titleIndexCacheSchema = {
+  parse(value: unknown): unknown {
+    if (value === null) throw new TypeError('Expected non-null cache value')
+    return value
+  },
+  safeParse(value: unknown) {
+    if (value === null) {
+      return { success: false as const, error: new TypeError('Expected non-null cache value') }
+    }
+    return { success: true as const, data: value }
+  },
+} as unknown as ZodType<unknown>
+
 export async function apply(ctx: Context): Promise<void> {
   const domain = await ctx.storageDomain.open({
     name: 'session_title_history',
     version: 1,
+    global: { schema: titleIndexCacheSchema, initial: { sessions: {} } },
     tables: { edits: { valueSchema: nonEmptyStringSchema } },
   })
   const lifetime = new AbortController()
@@ -50,7 +64,7 @@ export async function apply(ctx: Context): Promise<void> {
     } finally {
       observed[Symbol.dispose]()
     }
-  })
+  }, domain.global)
   let refresh: Promise<void> | undefined
   function reconcile(): Promise<void> {
     if (refresh !== undefined) return refresh

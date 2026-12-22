@@ -1,16 +1,63 @@
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionPersistence, SessionPersistenceRevision } from '@deepseek-ai/dsh-session-persistence'
-import { editKey, type TitleRevision } from './history.js'
+import { editKey, isTitleSequence, type TitleRevision } from './history.js'
 import { TITLE_SEARCH_LIMIT, type TitleSearchHit, type TitleSearchPage } from './search.js'
 
 const READ_PARALLELISM = 8
 const READ_DEADLINE_MS = 10_000
+export const TITLE_INDEX_CACHE_VERSION = 1
 
-type Title = Pick<TitleRevision, 'seq' | 'time' | 'title'> & { readonly editKey: string }
+type StoredTitle = Pick<TitleRevision, 'seq' | 'time' | 'title'>
+type Title = StoredTitle & { readonly editKey: string }
 interface IndexedSession {
   readonly header: SessionHeader
   readonly titles: Title[]
   readonly revision?: SessionPersistenceRevision
+}
+
+export interface TitleIndexCache {
+  get(): unknown
+  set(value: unknown): Promise<void>
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function decodeCached(
+  header: SessionHeader,
+  raw: unknown,
+  revision: SessionPersistenceRevision,
+): IndexedSession | undefined {
+  if (!isRecord(raw) || raw.version !== TITLE_INDEX_CACHE_VERSION || raw.revision !== revision || !Array.isArray(raw.titles)) {
+    return undefined
+  }
+  const titles: Title[] = []
+  for (const item of raw.titles) {
+    if (!isRecord(item) || !isTitleSequence(item.seq)
+      || typeof item.time !== 'number' || !Number.isFinite(item.time)
+      || typeof item.title !== 'string') {
+      return undefined
+    }
+    const previous = titles.at(-1)
+    if (previous !== undefined && (item.seq <= previous.seq || item.title === previous.title)) return undefined
+    const stored = { seq: item.seq, time: item.time, title: item.title }
+    titles.push({ ...stored, editKey: editKey(header.id, stored) })
+  }
+  return { header, titles, revision }
+}
+
+function serializeCache(entries: ReadonlyMap<SessionId, IndexedSession>) {
+  const sessions: Record<string, { version: number; revision: string; titles: StoredTitle[] }> = {}
+  for (const [id, entry] of entries) {
+    if (entry.revision === undefined) continue
+    sessions[id] = {
+      version: TITLE_INDEX_CACHE_VERSION,
+      revision: entry.revision,
+      titles: entry.titles.map(({ seq, time, title }) => ({ seq, time, title })),
+    }
+  }
+  return { sessions }
 }
 
 function nextProgress() {
@@ -47,6 +94,7 @@ export function createTitleIndex(
   persistence: Pick<SessionPersistence, 'list' | 'open'>,
   readEdit: (key: string) => string | undefined,
   readLive: (id: SessionId) => Promise<readonly SessionEvent[]>,
+  cache?: TitleIndexCache,
 ) {
   let cold = new Map<SessionId, IndexedSession>()
   const live = new Map<SessionId, IndexedSession>()
@@ -55,6 +103,7 @@ export function createTitleIndex(
   let ordered: IndexedSession[] | undefined
   let refreshInFlight: Promise<void> | undefined
   let ready = false
+  let cacheSynced = false
   let progress = nextProgress()
 
   function publish(): void {
@@ -113,19 +162,41 @@ export function createTitleIndex(
       .sort((a, b) => compareHeaders(a.header, b.header))
     signal.throwIfAborted()
     const previousCold = cold
+    const rawCache = cache?.get()
+    const cachedSessions = isRecord(rawCache) && isRecord(rawCache.sessions) ? rawCache.sessions : undefined
+    const cachedOf = (header: SessionHeader, revision: SessionPersistenceRevision) =>
+      cachedSessions !== undefined && Object.hasOwn(cachedSessions, header.id)
+        ? decodeCached(header, cachedSessions[header.id], revision)
+        : undefined
+    let cacheDirty = cache !== undefined && cachedSessions === undefined
     const next = new Map<SessionId, IndexedSession>()
     if (!ready) cold = next
-    for (let offset = 0; offset < records.length; offset += READ_PARALLELISM) {
-      await Promise.all(records.slice(offset, offset + READ_PARALLELISM).map(async ({ header, revision }) => {
+    const toRead: typeof records = []
+    for (const record of records) {
+      const { header, revision } = record
+      const previous = previousCold.get(header.id)
+      if (previous?.revision === revision) {
+        next.set(header.id, previous)
+        if (cache !== undefined && !cacheSynced && !cacheDirty && cachedOf(header, revision) === undefined) {
+          cacheDirty = true
+        }
+        continue
+      }
+      const cached = cachedOf(header, revision)
+      if (cached !== undefined) {
+        next.set(header.id, cached)
+        continue
+      }
+      // Live entries already reflect committed title events. Reconcile the durable copy when they detach.
+      const gone = detached.get(header.id)
+      if (live.has(header.id) && (gone === undefined || gone > generation)) continue
+      toRead.push(record)
+    }
+    if (!ready && next.size > 0 && toRead.length > 0) publish()
+    for (let offset = 0; offset < toRead.length; offset += READ_PARALLELISM) {
+      await Promise.all(toRead.slice(offset, offset + READ_PARALLELISM).map(async ({ header, revision }) => {
         signal.throwIfAborted()
         const previous = previousCold.get(header.id)
-        if (previous?.revision === revision) {
-          next.set(header.id, previous)
-          return
-        }
-        // Live entries already reflect committed title events. Reconcile the durable copy when they detach.
-        const gone = detached.get(header.id)
-        if (live.has(header.id) && (gone === undefined || gone > generation)) return
         try {
           const readSignal = AbortSignal.any([signal, AbortSignal.timeout(READ_DEADLINE_MS)])
           const entry = await awaitIndex((async () => {
@@ -139,6 +210,7 @@ export function createTitleIndex(
             }
           })(), readSignal)
           next.set(header.id, entry)
+          cacheDirty = true
           if (!ready) publish()
         } catch {
           signal.throwIfAborted()
@@ -156,6 +228,20 @@ export function createTitleIndex(
     }
     ready = true
     publish()
+    if (cache === undefined) return
+    if (!cacheDirty && cachedSessions !== undefined) {
+      cacheDirty = Object.keys(cachedSessions).some(id => !next.has(id as SessionId))
+    }
+    if (!cacheDirty) {
+      cacheSynced = true
+      return
+    }
+    try {
+      await cache.set(serializeCache(next))
+      cacheSynced = true
+    } catch {
+      cacheSynced = false
+    }
   }
 
   function refresh(signal: AbortSignal): Promise<void> {
