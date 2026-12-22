@@ -24,9 +24,7 @@ DSH uses its rename API to append a number when it forks a session, so that entr
 
 ## Installation
 
-Enable **Session title history** in **Session Modular Improvement Plan**
-or select the built plugin directory under **Plugins → Add plugin**.
-Use one installation route per profile because both use the same plugin row.
+Select the built plugin directory under **Plugins → Add plugin** and enable **Session title history**.
 The build includes the shared search code.
 No separate library installation is needed.
 
