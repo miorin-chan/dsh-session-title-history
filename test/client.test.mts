@@ -1,91 +1,71 @@
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
 import { test } from 'node:test'
+import { assertEightLocaleParity, createTestContext, loadClientBundle } from '@miorin/dsh-plugin-test-kit'
 import { createHistorySearch as connectHistorySearch, TITLE_SEARCH_SERVICE } from '@miorin/dsh-session-list/search'
 import { renameSession } from '../src/client/rename.ts'
 import { createHistorySearch } from '../lib/client-search.js'
 
-let registration
-globalThis.window = { __ModuleLoader__: { load(entry) { registration = entry } } }
-await import('../client.js')
-delete globalThis.window
-
 const id = 'dsh-session-title-history'
-const require = createRequire(import.meta.url)
-const plugin = registration.factory(name => name === '@deepseek-ai/dsh-client-ui-primitives'
-  ? { IconClockOutlineRegular: () => null }
-  : require(name))
+const loaded = loadClientBundle(new URL('../client.js', import.meta.url), {
+  expectedId: `@miorin/${id}`,
+})
+const { plugin } = loaded
 
 function mountClient() {
-  const entries = new Map()
-  const services = new Map()
-  const disposers = []
-  let dictionaries
   let contribution
-  const locale = {
-    register(namespace, copy) {
-      assert.equal(namespace, id)
-      dictionaries = copy
-      return () => { dictionaries = undefined }
-    },
-    bind(namespace) {
-      assert.equal(namespace, id)
-      return (key, params) => dictionaries.en[key].replace('{title}', () => params.title)
+  const contextMenus = {
+    register(menu) {
+      assert.equal(contribution, undefined)
+      contribution = menu
+      return () => { contribution = undefined }
     },
   }
-  plugin.apply({
-    effect: effect => disposers.push(effect()),
-    provide(name, value) {
-      services.set(name, value)
-      disposers.push(() => services.delete(name))
-    },
-    locale,
-    sessions: {},
-    slots: {
-      inject(slot, register) { return register() },
-      register(options, component) {
-        assert.equal(options.id ?? options.key, id)
-        assert.equal(typeof component, 'function')
-        entries.set(options.name, component)
-        return () => entries.delete(options.name)
-      },
-    },
-    contextMenus: {
-      register(menu) {
-        assert.equal(contribution, undefined)
-        contribution = menu
-        return () => { contribution = undefined }
-      },
+  const ctx = createTestContext({
+    activeLocale: 'en',
+    services: {
+      sessions: {},
+      contextMenus,
     },
   })
+  const rawProvide = ctx.provide.bind(ctx)
+  ctx.provide = (name, value) => {
+    rawProvide(name, value)
+    ctx.effect(() => () => ctx.removeService(name))
+  }
+  plugin.apply(ctx)
   return {
-    entries, services, locale,
-    get dictionaries() { return dictionaries },
+    ctx,
     get contribution() { return contribution },
-    dispose() { for (const dispose of disposers.reverse()) dispose() },
+    dispose() {
+      ctx.disposeSync()
+      ctx.assertClean()
+    },
   }
 }
 
 test('registers one native session action with a keyed icon and disposes its resources', () => {
-  assert.equal(registration.id, `@miorin/${id}`)
+  assert.equal(loaded.id, `@miorin/${id}`)
   assert.deepEqual(plugin.inject, ['locale', 'slots', 'contextMenus', 'sessions'])
   const client = mountClient()
-  const { entries, services, dictionaries, contribution, locale } = client
-  assert.deepEqual([...services.keys()], ['sessionTitleHistorySearch'])
-  assert.deepEqual([...entries.keys()], ['shell.overlay', 'contextMenu.icon'])
+  const { ctx, contribution } = client
+  assert.ok(ctx.get(TITLE_SEARCH_SERVICE))
+  assert.equal(ctx.slots.size, 2)
+  assert.ok(ctx.slots.has('shell.overlay'))
+  assert.ok(ctx.slots.has('contextMenu.icon'))
+  assert.equal(ctx.slots.require('shell.overlay').options.id, id)
+  assert.equal(ctx.slots.require('contextMenu.icon').options.key, id)
+  assert.equal(typeof ctx.slots.require('shell.overlay').component, 'function')
+  assert.equal(typeof ctx.slots.require('contextMenu.icon').component, 'function')
   assert.equal(contribution.target, 'session')
   assert.equal(contribution.order, 449)
-  assert.deepEqual(contribution.observe(), [locale])
+  assert.deepEqual(contribution.observe(), [ctx.locale])
   const [{ run, ...action }] = contribution.resolve({ sessionId: 'session-one', displayTitle: 'Example' })
   assert.deepEqual(action, { id: 'open', label: 'Title history', icon: { key: id }, separatorBefore: true })
   assert.equal(typeof run, 'function')
-  assert.deepEqual(Object.keys(dictionaries).sort(), ['de', 'en', 'es', 'fr', 'ja', 'pt', 'ru', 'zh'])
-  for (const copy of Object.values(dictionaries)) assert.deepEqual(Object.keys(copy), Object.keys(dictionaries.en))
+  assertEightLocaleParity(ctx.locale.getNamespace(id))
   client.dispose()
-  assert.equal(entries.size, 0)
-  assert.equal(client.dictionaries, undefined)
   assert.equal(client.contribution, undefined)
-  assert.equal(services.size, 0)
+  assert.equal(ctx.get(TITLE_SEARCH_SERVICE), undefined)
 })
 
 test('the shared list can query the registered service in every archive scope until disposal', async t => {
@@ -97,8 +77,8 @@ test('the shared list can query the registered service in every archive scope un
     return Response.json({ items: [{ sessionId: 'history', title: 'Old label' }], hasMore: false })
   })
   const client = mountClient()
-  const search = connectHistorySearch(client.services)
-  const service = client.services.get(TITLE_SEARCH_SERVICE)
+  const search = connectHistorySearch(client.ctx)
+  const service = client.ctx.get(TITLE_SEARCH_SERVICE)
   const signal = new AbortController().signal
   const expected = { status: 'ready', items: [{ sessionId: 'history', snippet: 'Matched past title: Old label' }], hasMore: false }
   for (const scope of ['archived', 'unarchived', 'all']) {

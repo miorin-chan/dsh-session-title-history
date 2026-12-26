@@ -1,58 +1,40 @@
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
-import { test } from 'node:test'
-import { JSDOM } from 'jsdom'
-import { act, createElement as h } from 'react'
-import type { ReactNode } from 'react'
+import { after, test } from 'node:test'
+import { createElement as h, type ReactNode } from 'react'
 import { getOverlayManager, OVERLAY_MODAL } from '@miorin/dsh-global-overlay'
+import { createTestContext, installDomEnvironment, loadClientBundle } from '@miorin/dsh-plugin-test-kit'
 
-const dom = new JSDOM('<!doctype html><html><body><button id="trigger">trigger</button></body></html>', {
+const domEnv = installDomEnvironment({
   url: 'https://example.invalid/',
+  html: '<!doctype html><html><body><button id="trigger">trigger</button></body></html>',
+  fromUrl: import.meta.url,
 })
-const { window } = dom
-const { document } = window
-Object.assign(globalThis, {
-  window,
-  document,
-  HTMLElement: window.HTMLElement,
-  Node: window.Node,
-  IS_REACT_ACT_ENVIRONMENT: true,
-})
+const { window, document } = domEnv
 
 let nextFrame = 1
-const frames = new Map()
+const frames = new Map<number, () => void>()
 const requestFrame = (callback: () => void) => {
   const id = nextFrame++
   frames.set(id, callback)
   return id
 }
 const cancelFrame = (id: number) => { frames.delete(id) }
+const prevGlobalRaf = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame')
+const prevGlobalCaf = Object.getOwnPropertyDescriptor(globalThis, 'cancelAnimationFrame')
 window.requestAnimationFrame = requestFrame
 window.cancelAnimationFrame = cancelFrame
 globalThis.requestAnimationFrame = requestFrame
 globalThis.cancelAnimationFrame = cancelFrame
-const { createRoot } = await import('react-dom/client')
 
-async function flushFrames() {
-  await act(async () => {
-    while (frames.size > 0) {
-      const pending = [...frames.values()]
-      frames.clear()
-      for (const callback of pending) callback()
-    }
-  })
-}
-
-async function settle() {
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
-}
-
-let registration
-window.__ModuleLoader__ = { load(entry) { registration = entry } }
-await import('../client.js')
+after(() => {
+  if (prevGlobalRaf) Object.defineProperty(globalThis, 'requestAnimationFrame', prevGlobalRaf)
+  else delete (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame
+  if (prevGlobalCaf) Object.defineProperty(globalThis, 'cancelAnimationFrame', prevGlobalCaf)
+  else delete (globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame
+  domEnv.restore()
+})
 
 const ID = 'dsh-session-title-history'
-const require = createRequire(import.meta.url)
 const Modal = ({ open, onClose, shortcutModal, children }: {
   open: boolean
   onClose: () => void
@@ -63,9 +45,26 @@ const Modal = ({ open, onClose, shortcutModal, children }: {
     h('button', { type: 'button', 'data-test-close': '', onClick: onClose }, 'close'),
     children)
   : null
-const plugin = registration.factory(name => name === '@deepseek-ai/dsh-client-ui-primitives'
-  ? { IconClockOutlineRegular: () => null, Modal }
-  : require(name))
+
+const loaded = loadClientBundle(new URL('../client.js', import.meta.url), {
+  expectedId: `@miorin/${ID}`,
+  primitiveOverrides: { Modal },
+})
+const roots = loaded.createRootManager()
+
+async function flushFrames() {
+  await roots.act(async () => {
+    while (frames.size > 0) {
+      const pending = [...frames.values()]
+      frames.clear()
+      for (const callback of pending) callback()
+    }
+  })
+}
+
+async function settle() {
+  await roots.act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+}
 
 const historyRows = [
   { seq: 3, time: 1003, title: 'Current title', previousTitle: 'Initial', source: { kind: 'user' }, inherited: false },
@@ -73,54 +72,28 @@ const historyRows = [
 ]
 
 function mountClient() {
-  const entries = new Map()
-  const services = new Map()
-  const disposers = []
-  let dictionaries
-  let contribution
-  const translate = (key: string, params: { title?: string } = {}) => params.title === undefined ? key : `${key}:${params.title}`
-  const locale = {
-    register(namespace: string, copy: unknown) {
-      assert.equal(namespace, ID)
-      dictionaries = copy
-      return () => { dictionaries = undefined }
-    },
-    bind(namespace: string) {
-      assert.equal(namespace, ID)
-      return translate
-    },
-    getLocale() { return { active: 'en' } },
-  }
-  plugin.apply({
-    effect: (effect: () => () => void) => disposers.push(effect()),
-    provide(name: string, value: unknown) {
-      services.set(name, value)
-      disposers.push(() => services.delete(name))
-    },
-    locale,
-    sessions: {},
-    slots: {
-      inject(_slot: string, register: () => () => void) { return register() },
-      register(options: { id?: string, key?: string, name: string }, component: () => unknown) {
-        assert.equal(options.id ?? options.key, ID)
-        assert.equal(typeof component, 'function')
-        entries.set(options.name, component)
-        return () => entries.delete(options.name)
-      },
-    },
-    contextMenus: {
-      register(menu: unknown) {
-        assert.equal(contribution, undefined)
-        contribution = menu
-        return () => { contribution = undefined }
+  let contribution: { resolve(selected: unknown): { run(): void }[] } | undefined
+  const ctx = createTestContext({
+    activeLocale: 'en',
+    services: {
+      sessions: {},
+      contextMenus: {
+        register(menu: typeof contribution) {
+          assert.equal(contribution, undefined)
+          contribution = menu
+          return () => { contribution = undefined }
+        },
       },
     },
   })
+  loaded.plugin.apply(ctx)
   return {
-    entries,
-    services,
-    get contribution() { return contribution as { resolve(selected: unknown): { run(): void }[] } },
-    dispose() { for (const dispose of disposers.reverse()) dispose() },
+    ctx,
+    get contribution() { return contribution! },
+    dispose() {
+      ctx.disposeSync()
+      ctx.assertClean()
+    },
   }
 }
 
@@ -135,20 +108,15 @@ const overlayProps = {
 test('shares the global overlay, restores focus and leaves shortcuts disabled while editing', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => Response.json({ history: historyRows }))
   const client = mountClient()
-  const container = document.createElement('div')
-  document.body.append(container)
-  const root = createRoot(container)
   const manager = getOverlayManager()
   const other = manager.register('test-other')
+  const mounted = roots.mountSlot(client.ctx.slots.require('shell.overlay'), { ownerProps: overlayProps })
   t.after(async () => {
     other.dispose()
-    await act(async () => { root.unmount() })
-    container.remove()
+    await mounted.unmountAsync()
     client.dispose()
   })
 
-  const Overlay = client.entries.get('shell.overlay') as (props: typeof overlayProps) => unknown
-  await act(async () => { root.render(h(Overlay as never, overlayProps)) })
   const trigger = document.getElementById('trigger') as HTMLButtonElement
   const action = client.contribution.resolve({ sessionId: 'session-one', displayTitle: 'Example' })[0]
 
@@ -160,28 +128,28 @@ test('shares the global overlay, restores focus and leaves shortcuts disabled wh
   await settle()
 
   const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
-  assert.notEqual(dialog(), null)
+  assert.ok(dialog())
   assert.equal(dialog()?.getAttribute('data-shortcut-modal'), OVERLAY_MODAL)
 
   const edit = [...dialog()!.querySelectorAll<HTMLButtonElement>('button')]
     .find(button => button.getAttribute('aria-label') === 'editCurrentTitle')
-  assert.notEqual(edit, undefined)
-  await act(async () => { edit!.click() })
-  assert.notEqual(dialog()?.querySelector('input'), null)
+  assert.ok(edit)
+  await roots.act(async () => { edit!.click() })
+  assert.ok(dialog()?.querySelector('input'))
   assert.equal(dialog()?.hasAttribute('data-shortcut-modal'), false)
 
   const cancel = [...dialog()!.querySelectorAll<HTMLButtonElement>('button')]
     .find(button => button.textContent === 'cancel')
-  assert.notEqual(cancel, undefined)
-  await act(async () => { cancel!.click() })
+  assert.ok(cancel)
+  await roots.act(async () => { cancel!.click() })
   assert.equal(dialog()?.getAttribute('data-shortcut-modal'), OVERLAY_MODAL)
 
-  await act(async () => { other.open() })
+  await roots.act(async () => { other.open() })
   assert.equal(manager.getSnapshot(), 'test-other')
-  assert.equal(dialog(), null)
-  await act(async () => { other.close() })
+  assert.ok(!dialog())
+  await roots.act(async () => { other.close() })
   assert.equal(manager.getSnapshot(), null)
-  assert.equal(dialog(), null)
+  assert.ok(!dialog())
 
   trigger.focus()
   action.run()
@@ -191,10 +159,10 @@ test('shares the global overlay, restores focus and leaves shortcuts disabled wh
   assert.equal(manager.getSnapshot(), ID)
   const close = dialog()!.querySelector<HTMLButtonElement>('[data-test-close]')!
   close.focus()
-  await act(async () => { close.click() })
+  await roots.act(async () => { close.click() })
   await flushFrames()
   assert.equal(manager.getSnapshot(), null)
-  assert.equal(dialog(), null)
+  assert.ok(!dialog())
   assert.equal(document.activeElement, trigger)
 })
 
