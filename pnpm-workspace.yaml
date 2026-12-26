@@ -2,4 +2,4 @@
 allowBuilds:
   'esbuild@0.28.2': false
 minimumReleaseAgeExclude:
-  - '@miorin/dsh-session-list@0.2.1 || 0.2.2'
+  - '@miorin/dsh-session-list@0.2.1 || 0.2.2 || 0.2.3'
