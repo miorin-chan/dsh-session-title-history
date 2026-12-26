@@ -73,7 +73,8 @@ test('the shared list can query the registered service in every archive scope un
   t.after(() => { delete globalThis.document })
   const requests = []
   t.mock.method(globalThis, 'fetch', async url => {
-    requests.push(url.pathname + url.search)
+    const parsed = new URL(String(url))
+    requests.push(parsed.pathname + parsed.search)
     return Response.json({ items: [{ sessionId: 'history', title: 'Old label' }], hasMore: false })
   })
   const client = mountClient()

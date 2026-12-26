@@ -2,5 +2,6 @@
 allowBuilds:
   'esbuild@0.28.2': false
 minimumReleaseAgeExclude:
+  - '@miorin/dsh-http-bridge@0.1.0'
   - '@miorin/dsh-plugin-test-kit@0.1.1'
   - '@miorin/dsh-session-list@0.2.1 || 0.2.2 || 0.2.3'

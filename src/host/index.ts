@@ -6,6 +6,7 @@ import type {} from '@deepseek-ai/dsh-storage-domain'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-workspace'
+import { jsonResponse, registerFetchRoutes } from '@miorin/dsh-http-bridge/host'
 import { isSearchArchive } from '@miorin/dsh-session-list/search'
 import type { ZodType } from 'zod'
 import { createHistory, HistoryEditError, HISTORY_PATH, isTitleSequence } from '../lib/history.js'
@@ -92,71 +93,71 @@ export async function apply(ctx: Context): Promise<void> {
     sessionController: ctx.sessionController,
   })), 'session-title-history: title tool')
   // Connection admits its exact Fetch routes only for the profile owner.
-  ctx.effect(() => ctx.connection.fetch.register({
-    path: HISTORY_PATH,
-    methods: ['GET', 'POST'],
-    requestBody: 'buffered',
-    async fetch(request) {
-      const sessionId = new URL(request.url).searchParams.get('sessionId') as SessionId | null
-      if (!sessionId || sessionId !== sessionId.trim() || sessionId.includes('\0')) {
-        return Response.json({ error: 'invalid-session-id' }, { status: 400, headers })
-      }
-      const signal = AbortSignal.any([request.signal, lifetime.signal])
-      try {
-        if (request.method === 'GET') {
-          return Response.json({ history: await history.read(sessionId, signal), canEdit: true }, { headers })
+  registerFetchRoutes(ctx, [
+    {
+      path: HISTORY_PATH,
+      methods: ['GET', 'POST'],
+      requestBody: 'buffered',
+      async handle(request, { url, signal }) {
+        const sessionId = url.searchParams.get('sessionId') as SessionId | null
+        if (!sessionId || sessionId !== sessionId.trim() || sessionId.includes('\0')) {
+          return jsonResponse({ error: 'invalid-session-id' }, 400)
         }
-        const type = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
-        if (type !== 'application/json') {
-          return Response.json({ error: 'invalid-edit' }, { status: 415, headers })
+        try {
+          if (request.method === 'GET') {
+            return jsonResponse({ history: await history.read(sessionId, signal), canEdit: true })
+          }
+          const type = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+          if (type !== 'application/json') {
+            return jsonResponse({ error: 'invalid-edit' }, 415)
+          }
+          const input: unknown = await request.json().catch(() => null)
+          if (input === null || typeof input !== 'object' || !('seq' in input) || !isTitleSequence(input.seq)
+            || !('title' in input) || typeof input.title !== 'string') {
+            return jsonResponse({ error: 'invalid-edit' }, 400)
+          }
+          const title = await history.edit(sessionId, { seq: input.seq, title: input.title }, signal)
+          return jsonResponse({ title })
+        } catch (error) {
+          if (signal.aborted) return new Response(null, { status: 503, headers })
+          if (error instanceof HistoryEditError) {
+            return jsonResponse({ error: error.reason }, error.reason === 'title-invalid' ? 400 : 404)
+          }
+          if (typeof error === 'object' && error !== null && 'code' in error
+            && error.code === 'SESSION_QUERY_SESSION_NOT_FOUND') {
+            return jsonResponse({ error: 'session-not-found' }, 404)
+          }
+          return jsonResponse({ error: 'history-unavailable' }, 500)
         }
-        const input: unknown = await request.json().catch(() => null)
-        if (input === null || typeof input !== 'object' || !('seq' in input) || !isTitleSequence(input.seq)
-          || !('title' in input) || typeof input.title !== 'string') {
-          return Response.json({ error: 'invalid-edit' }, { status: 400, headers })
-        }
-        const title = await history.edit(sessionId, { seq: input.seq, title: input.title }, signal)
-        return Response.json({ title }, { headers })
-      } catch (error) {
-        if (signal.aborted) return new Response(null, { status: 503, headers })
-        if (error instanceof HistoryEditError) {
-          return Response.json({ error: error.reason }, { status: error.reason === 'title-invalid' ? 400 : 404, headers })
-        }
-        if (typeof error === 'object' && error !== null && 'code' in error
-          && error.code === 'SESSION_QUERY_SESSION_NOT_FOUND') {
-          return Response.json({ error: 'session-not-found' }, { status: 404, headers })
-        }
-        return Response.json({ error: 'history-unavailable' }, { status: 500, headers })
-      }
+      },
     },
-  }), 'session-title-history: authenticated history route')
-  ctx.effect(() => ctx.connection.fetch.register({
-    path: TITLE_SEARCH_PATH,
-    methods: ['GET'],
-    requestBody: 'buffered',
-    async fetch(request) {
-      const params = new URL(request.url).searchParams
-      const query = params.get('q')?.trim()
-      const archive = params.get('archive') ?? 'all'
-      if (!query || query.length > TITLE_SEARCH_QUERY_MAX || query.includes('\0') || !isSearchArchive(archive)) {
-        return Response.json({ error: 'invalid-query' }, { status: 400, headers })
-      }
-      const signal = AbortSignal.any([request.signal, lifetime.signal])
-      const deadline = AbortSignal.timeout(SEARCH_DEADLINE_MS)
-      try {
-        signal.throwIfAborted()
-        const registry = archive === 'all' ? undefined : ctx.get('workspaceRegistry') as Context['workspaceRegistry'] | undefined
-        const archivedIds = registry === undefined ? undefined : new Set(registry.archivedSessionIds)
-        const includes = (id: SessionId) => archivedIds === undefined || archivedIds.has(id) === (archive === 'archived')
-        const page = index.ready ? index.search(query, includes) : await index.searchWhenAvailable(
-          query, includes, AbortSignal.any([signal, deadline]), reconcile(),
-        )
-        return Response.json(page, { headers })
-      } catch {
-        if (signal.aborted) return new Response(null, { status: 503, headers })
-        if (deadline.aborted) return Response.json({ error: 'history-search-timeout' }, { status: 504, headers })
-        return Response.json({ error: 'history-search-unavailable' }, { status: 500, headers })
-      }
+    {
+      path: TITLE_SEARCH_PATH,
+      methods: ['GET'],
+      requestBody: 'buffered',
+      async handle(_request, { url, signal }) {
+        const params = url.searchParams
+        const query = params.get('q')?.trim()
+        const archive = params.get('archive') ?? 'all'
+        if (!query || query.length > TITLE_SEARCH_QUERY_MAX || query.includes('\0') || !isSearchArchive(archive)) {
+          return jsonResponse({ error: 'invalid-query' }, 400)
+        }
+        const deadline = AbortSignal.timeout(SEARCH_DEADLINE_MS)
+        try {
+          signal.throwIfAborted()
+          const registry = archive === 'all' ? undefined : ctx.get('workspaceRegistry') as Context['workspaceRegistry'] | undefined
+          const archivedIds = registry === undefined ? undefined : new Set(registry.archivedSessionIds)
+          const includes = (id: SessionId) => archivedIds === undefined || archivedIds.has(id) === (archive === 'archived')
+          const page = index.ready ? index.search(query, includes) : await index.searchWhenAvailable(
+            query, includes, AbortSignal.any([signal, deadline]), reconcile(),
+          )
+          return jsonResponse(page)
+        } catch {
+          if (signal.aborted) return new Response(null, { status: 503, headers })
+          if (deadline.aborted) return jsonResponse({ error: 'history-search-timeout' }, 504)
+          return jsonResponse({ error: 'history-search-unavailable' }, 500)
+        }
+      },
     },
-  }), 'session-title-history: authenticated search route')
+  ], { signal: lifetime.signal, description: 'session-title-history: authenticated routes' })
 }

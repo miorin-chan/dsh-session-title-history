@@ -8,6 +8,7 @@ import type { ContextMenuTargetMap } from '@deepseek-ai/dsh-client-ui-context-me
 import type { GlobalStandardProps, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { OVERLAY_MODAL, OverlayOutlet, getOverlayManager } from '@miorin/dsh-global-overlay'
+import { createLazyTransportFetch, fetchBridge } from '@miorin/dsh-http-bridge/client'
 import { TITLE_SEARCH_SERVICE, type SessionTitleHistorySearch } from '@miorin/dsh-session-list/search'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { displayTitleOf, groupTitleHistory, HISTORY_PATH, isTitleSequence } from '../lib/history.js'
@@ -190,7 +191,7 @@ function historyUrl(sessionId: SessionId): URL {
 }
 
 async function loadHistory(sessionId: SessionId, signal: AbortSignal): Promise<TitleRevision[]> {
-  const response = await fetch(historyUrl(sessionId), {
+  const response = await fetchBridge(historyUrl(sessionId), {
     signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
   })
   if (!response.ok) throw new Error(`Session title history request failed (${response.status})`)
@@ -526,6 +527,9 @@ export function apply(ctx: Context): void {
     searchHistory: createHistorySearch(
       title => menuLabel('matchedPastTitle', { title }),
       searchLifetime.signal,
+      undefined,
+      undefined,
+      createLazyTransportFetch(),
     ),
   } satisfies SessionTitleHistorySearch)
   let target: Target | null = null

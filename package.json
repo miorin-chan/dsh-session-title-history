@@ -81,6 +81,7 @@
     "@deepseek-ai/dsh-tools": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-workspace": "0.4.0-alpha.1",
     "@miorin/dsh-global-overlay": "0.1.0",
+    "@miorin/dsh-http-bridge": "0.1.0",
     "@miorin/dsh-plugin-test-kit": "0.1.1",
     "@miorin/dsh-session-list": "0.2.3",
     "@types/node": "22.20.5",
