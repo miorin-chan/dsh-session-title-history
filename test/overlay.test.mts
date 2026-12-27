@@ -163,7 +163,7 @@ test('shares the global overlay, restores focus and leaves shortcuts disabled wh
   await flushFrames()
   assert.equal(manager.getSnapshot(), null)
   assert.ok(!dialog())
-  assert.equal(document.activeElement, trigger)
+  assert.ok(document.activeElement === trigger)
 })
 
 test('registers one shared overlay provider and releases it on dispose', async () => {
