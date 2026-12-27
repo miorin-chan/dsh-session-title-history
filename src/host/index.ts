@@ -7,6 +7,7 @@ import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { jsonResponse, registerFetchRoutes } from '@miorin/dsh-http-bridge/host'
+import { defineZodLikeSchema } from '@miorin/dsh-plugin-knobs-ui/host'
 import { isSearchArchive } from '@miorin/dsh-session-list/search'
 import type { ZodType } from 'zod'
 import { createHistory, HistoryEditError, HISTORY_PATH, isTitleSequence } from '../lib/history.js'
@@ -20,33 +21,25 @@ const headers = { 'Cache-Control': 'no-store' }
 const SEARCH_DEADLINE_MS = 4500
 const RECONCILE_INTERVAL_MS = 30_000
 
-const nonEmptyStringSchema = {
+const nonEmptyStringSchema = defineZodLikeSchema<string, ZodType<string>>({
   parse(value: unknown): string {
     if (typeof value !== 'string' || value.length === 0) {
       throw new TypeError('Expected non-empty string')
     }
     return value
   },
-  safeParse(value: unknown) {
-    if (typeof value !== 'string' || value.length === 0) {
-      return { success: false as const, error: new TypeError('Expected non-empty string') }
-    }
-    return { success: true as const, data: value }
-  },
-} as unknown as ZodType<string>
+  guard: value => typeof value === 'string' && value.length > 0,
+  message: 'Expected non-empty string',
+})
 
-const titleIndexCacheSchema = {
+const titleIndexCacheSchema = defineZodLikeSchema<unknown, ZodType<unknown>>({
   parse(value: unknown): unknown {
     if (value === null) throw new TypeError('Expected non-null cache value')
     return value
   },
-  safeParse(value: unknown) {
-    if (value === null) {
-      return { success: false as const, error: new TypeError('Expected non-null cache value') }
-    }
-    return { success: true as const, data: value }
-  },
-} as unknown as ZodType<unknown>
+  guard: value => value !== null,
+  message: 'Expected non-null cache value',
+})
 
 export async function apply(ctx: Context): Promise<void> {
   const domain = await ctx.storageDomain.open({
