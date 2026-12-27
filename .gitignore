@@ -2,6 +2,7 @@ node_modules/
 *.tgz
 /index.js
 /client.js
+/client.js.map
 /lib/*.js
 
 # Compiled tooling
