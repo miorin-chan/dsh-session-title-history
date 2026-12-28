@@ -523,7 +523,7 @@ export function apply(ctx: Context): void {
   ctx.effect(() => () => { overlay.dispose() }, `${ID}: overlay provider`)
   const searchLifetime = new AbortController()
   ctx.effect(() => () => searchLifetime.abort(), `${ID}: search lifetime`)
-  ctx.provide(TITLE_SEARCH_SERVICE, {
+  ctx.effect(() => ctx.provide(TITLE_SEARCH_SERVICE, {
     searchHistory: createHistorySearch(
       title => menuLabel('matchedPastTitle', { title }),
       searchLifetime.signal,
@@ -531,7 +531,7 @@ export function apply(ctx: Context): void {
       undefined,
       createLazyTransportFetch(),
     ),
-  } satisfies SessionTitleHistorySearch)
+  } satisfies SessionTitleHistorySearch), `${ID}: search service`)
   let target: Target | null = null
   const listeners = new Set<() => void>()
   const subscribe = (listener: () => void) => {

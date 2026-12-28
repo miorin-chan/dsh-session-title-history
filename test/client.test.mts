@@ -27,11 +27,6 @@ function mountClient() {
       contextMenus,
     },
   })
-  const rawProvide = ctx.provide.bind(ctx)
-  ctx.provide = (name, value) => {
-    rawProvide(name, value)
-    ctx.effect(() => () => ctx.removeService(name))
-  }
   plugin.apply(ctx)
   return {
     ctx,
