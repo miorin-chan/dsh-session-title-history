@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { appendFile, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { byLabel, bySel, byText, click, fixtureText, pointerAway, type Pilot, type SceneContext } from '@miorin/dsh-plugin-shots'
+import { byLabel, bySel, byText, click, fixtureText, pointerAway, sessionProjectKey, type Pilot, type SceneContext } from '@miorin/dsh-plugin-shots'
 
 const sessionId = '01950000-0000-7000-8000-000000000001'
 const titlesFor = ({ locale, pick }: SceneContext) => ({
@@ -28,27 +28,6 @@ interface PreparedStorage {
   tables: { workspaces: Record<string, StoredWorkspace> }
 }
 
-// Matches @deepseek-ai/dsh-session-persistence-jsonl projectKey(cwd).
-function projectKey(cwd: string) {
-  let readable = ''
-  let separatorRun = false
-  for (let i = 0; i < cwd.length; i++) {
-    const code = cwd.charCodeAt(i)
-    const ch = String.fromCharCode(code)
-    if (ch === '/' || ch === '\\' || ch === ':') {
-      if (!separatorRun) readable += '-'
-      separatorRun = true
-    } else if (ch !== '~' && /^[A-Za-z0-9._-]$/u.test(ch)) {
-      readable += ch
-      separatorRun = false
-    } else {
-      readable += `~${code.toString(16).toUpperCase().padStart(4, '0')}`
-      separatorRun = false
-    }
-  }
-  return `--${(readable.replace(/^-+/u, '') || 'root').slice(0, 251)}--`
-}
-
 const pilot: Pilot = {
   locales: ['zh', 'en'],
   async seed({ home, workspace }, context) {
@@ -72,7 +51,7 @@ const pilot: Pilot = {
     const t0 = now - 47 * 60_000 - 19_000
     const t1 = t0 + 27_000
     const t2 = now - 14 * 60_000 - 11_000
-    const sessionDir = join(sessionsRoot, projectKey(root), sessionId)
+    const sessionDir = join(sessionsRoot, sessionProjectKey(root), sessionId)
     await mkdir(sessionDir, { recursive: true })
     const records = [
       { type: 'session', version: 4, id: sessionId, createdAt: t0 - 2_000, cwd: root, isSeeded: false, delegationDepth: 0 },
