@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8 — 2026-12-30
+
+- Detach history without returning a value from the session disposal listener.
+
 ## 0.1.7 — 2026-12-28
 
 - 停用插件时一并注销标题历史搜索服务。
