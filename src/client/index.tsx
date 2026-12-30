@@ -23,7 +23,9 @@ const OVERLAY = 'shell.overlay'
 /** The endpoint the native Rename menu item is shown for. */
 const RENAME_ACCESS = 'session/rename'
 
-export const inject = ['locale', 'slots', 'contextMenus', 'sessions']
+export const inject = ['locale', 'slots', 'contextMenus', 'sessions'] satisfies (keyof Context)[]
+
+type PluginContext = Pick<Context, (typeof inject)[number] | 'effect' | 'provide'>
 
 type Translation = PropsLocale<typeof ID>['t']
 type Target = ContextMenuTargetMap['session']
@@ -514,7 +516,7 @@ function HistoryContent({ target, t, language, ui, canRename, liveTitle, rename,
   </div>
 }
 
-export function apply(ctx: Context): void {
+export function apply(ctx: PluginContext): void {
   ctx.effect(() => ctx.locale.register(ID, labels), `${ID}: locale`)
   const ui = nativePrimitives()
   const { Modal, IconClockOutlineRegular } = ui

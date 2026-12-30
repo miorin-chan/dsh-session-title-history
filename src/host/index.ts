@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-client-connection'
-import type { SessionId, SessionStore } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-storage-domain'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-tools'
@@ -15,7 +15,11 @@ import { titleHistoryTool } from '../lib/tool.js'
 import { TITLE_SEARCH_PATH, TITLE_SEARCH_QUERY_MAX } from '../lib/search.js'
 import { createTitleIndex } from '../lib/title-index.js'
 
-export const inject = ['connection', 'sessionQuery', 'sessionController', 'storageDomain', 'tools', 'sessionPersistence', 'sessions']
+export const inject = [
+  'connection', 'sessionQuery', 'sessionController', 'storageDomain', 'tools', 'sessionPersistence', 'sessions',
+] satisfies (keyof Context)[]
+
+type PluginContext = Pick<Context, (typeof inject)[number] | 'effect' | 'get' | 'on'>
 
 const headers = { 'Cache-Control': 'no-store' }
 const SEARCH_DEADLINE_MS = 4500
@@ -41,7 +45,7 @@ const titleIndexCacheSchema = defineZodLikeSchema<unknown, ZodType<unknown>>({
   message: 'Expected non-null cache value',
 })
 
-export async function apply(ctx: Context): Promise<void> {
+export async function apply(ctx: PluginContext): Promise<void> {
   const domain = await ctx.storageDomain.open({
     name: 'session_title_history',
     version: 1,
@@ -77,8 +81,7 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.on('session/created', session => { void index.track(session) })
   ctx.on('session/event', index.onEvent)
   ctx.on('session/disposed', session => { index.detach(session.id) })
-  // The same Cordis key has distinct Host and Client declarations in this bundle.
-  const sessions = ctx.get('sessions') as unknown as Pick<SessionStore, 'list'>
+  const sessions = ctx.get('sessions' satisfies keyof PluginContext)!
   for (const session of sessions.list()) void index.track(session)
   refreshInBackground()
   ctx.effect(() => ctx.tools.register(titleHistoryTool({
