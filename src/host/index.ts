@@ -76,7 +76,7 @@ export async function apply(ctx: Context): Promise<void> {
   })
   ctx.on('session/created', session => { void index.track(session) })
   ctx.on('session/event', index.onEvent)
-  ctx.on('session/disposed', session => index.detach(session.id))
+  ctx.on('session/disposed', session => { index.detach(session.id) })
   // The same Cordis key has distinct Host and Client declarations in this bundle.
   const sessions = ctx.get('sessions') as unknown as Pick<SessionStore, 'list'>
   for (const session of sessions.list()) void index.track(session)
