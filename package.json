@@ -56,7 +56,7 @@
   "scripts": {
     "build": "pnpm run build:tools && node scripts/build.mjs",
     "prepare": "pnpm run build 1>&2",
-    "typecheck": "tsc -p tsconfig.client.json && tsc -p tsconfig.host.json",
+    "typecheck": "tsc -p tsconfig.client.json && tsc -p tsconfig.host.json && tsc -p tsconfig.test.json",
     "test": "pnpm run build && pnpm run test:unit",
     "test:unit": "node --test",
     "check": "pnpm run build:tools && pnpm run test:unit && pnpm run typecheck && node scripts/build.mjs --check && node scripts/sync-types.mjs --check",
@@ -83,6 +83,7 @@
     "@miorin/dsh-global-overlay": "0.1.0",
     "@miorin/dsh-http-bridge": "0.1.0",
     "@miorin/dsh-plugin-knobs-ui": "0.1.5",
+    "@miorin/dsh-plugin-shots": "0.1.6",
     "@miorin/dsh-plugin-test-kit": "0.1.2",
     "@miorin/dsh-session-list": "0.2.6",
     "@types/node": "22.20.5",
