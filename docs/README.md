@@ -75,9 +75,9 @@ HTTP 路径、查询限制、原始标题页和索引由本插件维护。
 修改源码后在插件目录执行以下检查。
 
 ```sh
-npm test
-npm run check
-npm pack --dry-run --json
+pnpm test
+pnpm run check
+pnpm pack --dry-run --json
 ```
 
 从工作区根目录运行 `node tools/new-dsh-plugin/cli.mts --check plugins/dsh-session-title-history`。

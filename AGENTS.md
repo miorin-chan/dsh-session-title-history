@@ -7,7 +7,7 @@ Bundle-specific rules for `@miorin/dsh-session-title-history`, supplementing the
 
 - Read [DESIGN.md](DESIGN.md) before changing product behavior, and index implementation notes
   and verification records in [docs/README.md](docs/README.md).
-- Screenshots are defined in `scripts/shots.mts`; refresh them with `npx @miorin/dsh-plugin-shots --write`.
+- Screenshots are defined in `scripts/shots.mts`; refresh them with `pnpm exec dsh-plugin-shots --write`.
 
 ## Structure and boundaries
 
@@ -18,4 +18,4 @@ Bundle-specific rules for `@miorin/dsh-session-title-history`, supplementing the
 
 - On checkout, follow the [source build instructions](README.md#build-from-source),
   which prepare the linked packages first.
-  Run `npm test`, `npm run check`, and `npm pack --dry-run --json` to verify.
+  Run `pnpm test`, `pnpm run check`, and `pnpm pack --dry-run --json` to verify.
